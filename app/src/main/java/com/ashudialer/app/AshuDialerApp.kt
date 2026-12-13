@@ -160,6 +160,8 @@ class AshuDialerApp : Application() {
         createNotificationChannels()
 
         CallNotificationHelper.createChannels(this)
+        // Answering machine ("New voicemail" alerts + the quiet "taking a message" notice)
+        com.ashudialer.app.telecom.VoicemailNotifications.ensureChannels(this)
 
         // Fires the silent anonymous sign-in (see AuthRepository.
         // ensureSignedIn's doc comment) once per process start, so every

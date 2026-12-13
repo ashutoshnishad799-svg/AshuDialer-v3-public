@@ -169,6 +169,9 @@ class MainActivity : ComponentActivity() {
     // mutableStateOf rather than a plain var so Compose recomposes when onNewIntent changes it.
     private val launcherTabState = mutableStateOf(DialerTab.RECENT)
 
+    // Set when the "New voicemail" notification was tapped: the screen below then opens Voicemail.
+    private val openVoicemailRequest = mutableStateOf(false)
+
     @OptIn(ExperimentalMaterial3Api::class)
     /**
      * Which tab to open into, based on which Home-screen icon launched this activity - "Phone" vs
@@ -269,6 +272,9 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_TAB = "com.ashudialer.app.EXTRA_OPEN_TAB"
         const val TAB_CONTACTS = "CONTACTS"
         const val TAB_DIALER = "DIALER"
+
+        /** Intent extra: open the Voicemail screen (set by the "New voicemail" notification). */
+        const val EXTRA_OPEN_VOICEMAIL = "com.ashudialer.app.EXTRA_OPEN_VOICEMAIL"
     }
 
     /**
@@ -286,6 +292,7 @@ class MainActivity : ComponentActivity() {
         val tab = launcherTabFor(intent)
         launcherTabState.value = tab
         updateTaskDescriptionFor(tab)
+        if (intent.getBooleanExtra(EXTRA_OPEN_VOICEMAIL, false)) openVoicemailRequest.value = true
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -302,6 +309,7 @@ class MainActivity : ComponentActivity() {
         val initialTab = launcherTabFor(intent)
         launcherTabState.value = initialTab
         updateTaskDescriptionFor(initialTab)
+        if (intent?.getBooleanExtra(EXTRA_OPEN_VOICEMAIL, false) == true) openVoicemailRequest.value = true
 
         // Without this, the activity runs in Android's legacy (non
         // edge-to-edge) layout mode: the system draws the status bar and
@@ -463,8 +471,8 @@ class MainActivity : ComponentActivity() {
             val onboardingComplete by app.onboardingPreference.isCompleteFlow.collectAsState(initial = null)
             val scope = androidx.compose.runtime.rememberCoroutineScope()
             var selectedTab by launcherTabState
-            // v2.0.1 floating Dialer / Recents windows (opened from the round buttons above the bar)
-            var floatingDialerOpen by remember { mutableStateOf(false) }
+            // The green round Dialer button opens the FULL-SCREEN dialer (the old floating dialer card is gone).
+            var fullScreenDialerOpen by remember { mutableStateOf(false) }
             // v5.1: where the bottom bar's Dialer tab is on screen and where the page area is (root coordinates).
             // The Dialer page pops out of THAT tab - not out of the round side button.
             var dialerTabCenter by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Unspecified) }
@@ -505,6 +513,13 @@ class MainActivity : ComponentActivity() {
             var pendingUpdateApkReady by remember { mutableStateOf(false) }
             val updateChecker = remember { com.ashudialer.app.data.UpdateChecker(context) }
             var overlay by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = OverlayScreenSaver) { mutableStateOf(OverlayScreen.NONE) }
+            // A tap on the "New voicemail" notification asks for the Voicemail screen.
+            LaunchedEffect(openVoicemailRequest.value) {
+                if (openVoicemailRequest.value) {
+                    openVoicemailRequest.value = false
+                    overlay = OverlayScreen.VOICEMAIL
+                }
+            }
             var privateSpaceStep by remember { mutableStateOf(PrivateSpaceStep.CHECKING) }
             var privateSpaceCallHistory by remember { mutableStateOf<List<com.ashudialer.app.data.RecentCall>>(emptyList()) }
             // When placeCall() finds the target number is in the locked-numbers
@@ -1043,8 +1058,8 @@ class MainActivity : ComponentActivity() {
                     if (selectedTab !in navTabs) {
                         val wasDialer = selectedTab == DialerTab.DIALER
                         selectedTab = navTabs.firstOrNull { it == DialerTab.RECENT } ?: navTabs.first()
-                        // The Dialer tab is hidden: whatever asked for it gets the floating dialer instead.
-                        if (wasDialer) floatingDialerOpen = true
+                        // The Dialer tab is hidden: whatever asked for it gets the full-screen dialer instead.
+                        if (wasDialer) fullScreenDialerOpen = true
                     }
                 }
                 val openVoicemail: () -> Unit = {
@@ -1233,7 +1248,7 @@ class MainActivity : ComponentActivity() {
                     Scaffold(
                         containerColor = Color.Transparent,
                         bottomBar = {
-                            if (overlay == OverlayScreen.NONE && callHistoryPageContact == null && selectedContactForDetail == null && unknownNumberForDetail == null) {
+                            if (overlay == OverlayScreen.NONE && callHistoryPageContact == null && selectedContactForDetail == null && unknownNumberForDetail == null && !fullScreenDialerOpen) {
                                 DialerBottomNav(
                                     selected = selectedTab,
                                     tabs = navTabs,
@@ -1241,9 +1256,8 @@ class MainActivity : ComponentActivity() {
                                         if (tab == DialerTab.DIALER && center != dialerTabCenter) dialerTabCenter = center
                                     },
                                     onSelect = { tab ->
-                                        // v5.1: the Dialer tab always opens the normal Dialer page, in its own place (it
-                                        // no longer opens a floating card - that is the round side button's job).
-                                        floatingDialerOpen = false
+                                        // v5.1: the Dialer tab always opens the normal Dialer page, in its own place (the
+                                        // round green side button is what opens the full-screen dialer).
                                         floatingRecentsOpen = false
                                         selectedTab = tab
                                     }
@@ -1568,48 +1582,24 @@ class MainActivity : ComponentActivity() {
                                 selectedTab != DialerTab.RECENT && selectedTab != DialerTab.DIALER
                             LaunchedEffect(overlay) {
                                 if (overlay != OverlayScreen.NONE) {
-                                    floatingDialerOpen = false
+                                    fullScreenDialerOpen = false
                                     floatingRecentsOpen = false
                                 }
                             }
-                            BackHandler(enabled = floatingDialerOpen || floatingRecentsOpen) {
-                                floatingDialerOpen = false
+                            BackHandler(enabled = floatingRecentsOpen) {
                                 floatingRecentsOpen = false
                             }
-                            if (noPageOpen && (fabDialer || fabRecents || floatingDialerOpen || floatingRecentsOpen)) {
+                            if (noPageOpen && !fullScreenDialerOpen && (fabDialer || fabRecents || floatingRecentsOpen)) {
                                 com.ashudialer.app.ui.components.FloatingQuickAccess(
                                     palette = palette,
-                                    showDialerFab = fabDialer || floatingDialerOpen,
+                                    showDialerFab = fabDialer,
                                     showRecentsFab = fabRecents || floatingRecentsOpen,
-                                    dialerOpen = floatingDialerOpen,
                                     recentsOpen = floatingRecentsOpen,
-                                    onToggleDialer = { floatingRecentsOpen = false; floatingDialerOpen = !floatingDialerOpen },
-                                    onToggleRecents = { floatingDialerOpen = false; floatingRecentsOpen = !floatingRecentsOpen },
-                                    onDismiss = { floatingDialerOpen = false; floatingRecentsOpen = false },
+                                    onOpenDialer = { buttonHaptic(); floatingRecentsOpen = false; fullScreenDialerOpen = true },
+                                    onToggleRecents = { floatingRecentsOpen = !floatingRecentsOpen },
+                                    onDismiss = { floatingRecentsOpen = false },
                                     springOpen = settings.floatMorph,
                                     speed = com.ashudialer.app.ui.components.dialerSpeedFactor(settings.dialerAnimSpeed),
-                                    dialerContent = { entrance, onInfo ->
-                                        DialerScreen(
-                                            contacts = contacts,
-                                            onCall = { number -> buttonHaptic(); floatingDialerOpen = false; placeCall(number, afterMs = 280L) },
-                                            onMessage = { number -> buttonHaptic(); floatingDialerOpen = false; sendMessage(number) },
-                                            onAddContact = { number ->
-                                                buttonHaptic()
-                                                floatingDialerOpen = false
-                                                dialerAddContactNumber = number
-                                                overlay = OverlayScreen.ADD_CONTACT
-                                            },
-                                            onAvatarClick = { contact -> floatingDialerOpen = false; selectedContactForDetail = contact },
-                                            vibrateOnButtonPress = settings.vibrateOnButtonPress,
-                                            lastCalledNumber = recents.firstOrNull()?.phoneNumber,
-                                            onVoicemail = { floatingDialerOpen = false; openVoicemail() },
-                                            layoutStyle = settings.dialerLayout,
-                                            wideSuggestions = settings.dialerBoxWide,
-                                            entranceProgress = entrance,
-                                            onWindowInfo = onInfo,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    },
                                     recentsContent = {
                                         com.ashudialer.app.ui.components.FloatingRecentsList(
                                             palette = palette,
@@ -1618,6 +1608,37 @@ class MainActivity : ComponentActivity() {
                                             onOpenAll = { floatingRecentsOpen = false; selectedTab = DialerTab.RECENT }
                                         )
                                     }
+                                )
+                            }
+
+                            // ---- the FULL-SCREEN dialer, opened by the green round Dialer button ---------------------------
+                            BackHandler(enabled = fullScreenDialerOpen) { fullScreenDialerOpen = false }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = fullScreenDialerOpen,
+                                enter = androidx.compose.animation.slideInVertically(tween(motionStyle.ms(300), easing = FastOutSlowInEasing)) { it } +
+                                    fadeIn(tween(motionStyle.ms(200))),
+                                exit = androidx.compose.animation.slideOutVertically(tween(motionStyle.ms(240), easing = FastOutSlowInEasing)) { it } +
+                                    fadeOut(tween(motionStyle.ms(160)))
+                            ) {
+                                com.ashudialer.app.ui.screens.FullScreenDialer(
+                                    contacts = contacts,
+                                    onClose = { fullScreenDialerOpen = false },
+                                    onCall = { number -> buttonHaptic(); fullScreenDialerOpen = false; placeCall(number, afterMs = 280L) },
+                                    onMessage = { number -> buttonHaptic(); fullScreenDialerOpen = false; sendMessage(number) },
+                                    onAddContact = { number ->
+                                        buttonHaptic()
+                                        fullScreenDialerOpen = false
+                                        dialerAddContactNumber = number
+                                        overlay = OverlayScreen.ADD_CONTACT
+                                    },
+                                    onAvatarClick = { contact -> fullScreenDialerOpen = false; selectedContactForDetail = contact },
+                                    vibrateOnButtonPress = settings.vibrateOnButtonPress,
+                                    lastCalledNumber = recents.firstOrNull()?.phoneNumber,
+                                    onOpenVoicemailInbox = { fullScreenDialerOpen = false; overlay = OverlayScreen.VOICEMAIL },
+                                    onVoicemail = { fullScreenDialerOpen = false; openVoicemail() },
+                                    layoutStyle = settings.dialerLayout,
+                                    wideSuggestions = settings.dialerBoxWide,
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             }
 
@@ -2310,7 +2331,9 @@ class MainActivity : ComponentActivity() {
                                             modifier = Modifier.fillMaxSize()
                                         )
                                         OverlayScreen.VOICEMAIL -> com.ashudialer.app.ui.screens.VoicemailScreen(
+                                            contacts = contacts,
                                             onBack = { overlay = OverlayScreen.NONE },
+                                            onCallNumber = { number -> buttonHaptic(); overlay = OverlayScreen.NONE; placeCall(number, afterMs = 280L) },
                                             modifier = Modifier.fillMaxSize()
                                         )
                                         OverlayScreen.NONE -> {}

@@ -12,6 +12,13 @@
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!--
+        Answering machine (Voicemail): the caller's message is recorded through the microphone, so RECORD_AUDIO is
+        needed (it is asked for only when the person turns the machine on or records a greeting). The recording runs
+        inside a short foreground service of the "microphone" kind, which Android 14+ requires for background mic use.
+    -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Android 16+: lets the status-bar call chip show the word "Calling" until the call connects. A normal permission
          (granted automatically); older Android versions simply ignore it. -->
@@ -52,6 +59,10 @@
         <package android:name="com.instagram.android" />
         <package android:name="moe.shizuku.manager" />
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- The answering machine's spoken greeting uses the phone's text-to-speech engine (Android 11+ visibility). -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
@@ -192,6 +203,12 @@
                 <action android:name="android.telecom.InCallService" />
             </intent-filter>
         </service>
+
+        <!-- ===== Answering machine: keeps the microphone available while a caller's message is recorded ===== -->
+        <service
+            android:name=".telecom.VoicemailService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- ===== Required: CallScreeningService — spam/blocked-number filtering ===== -->
         <service

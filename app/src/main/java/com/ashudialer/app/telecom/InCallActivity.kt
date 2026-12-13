@@ -981,8 +981,12 @@ class InCallActivity : ComponentActivity() {
                     // v2.3: also keyed on the recording switch. The settings load a moment after the call screen opens, and
                     // when the call went ACTIVE before they had, this ran once with the switch still "off" and never again, so
                     // auto-record silently did not start. notifyCallAnswered() is safe to call twice (it only acts once).
-                    LaunchedEffect(callState, isOutgoing, settings.callRecordingEnabled) {
-                        if (callState == Call.STATE_ACTIVE && settings.callRecordingEnabled) {
+                    // The built-in answering machine: true while it has THIS call (it picked up after the ring timer).
+                    val voicemailState by com.ashudialer.app.telecom.VoicemailEngine.state.collectAsState()
+                    val voicemailTakingCall = voicemailState.active && voicemailState.callHash == System.identityHashCode(current)
+
+                    LaunchedEffect(callState, isOutgoing, settings.callRecordingEnabled, voicemailTakingCall) {
+                        if (callState == Call.STATE_ACTIVE && settings.callRecordingEnabled && !voicemailTakingCall) {
                             com.ashudialer.app.appcalls.recording.CallRecordingCoordinator
                                 .getInstance(applicationContext)
                                 .notifyCallAnswered(number = number, isIncoming = !isOutgoing)
@@ -1297,6 +1301,25 @@ class InCallActivity : ComponentActivity() {
                                 )
                             }
                         }
+                    }
+
+                    // The answering machine has this call: its own screen is drawn over everything else, with
+                    // "Pick up" (the machine stops, you talk to the caller) and "End".
+                    if (voicemailTakingCall) {
+                        com.ashudialer.app.ui.screens.VoicemailInCallScreen(
+                            callerName = displayName,
+                            callerNumber = number,
+                            callerPhotoUri = localContactMatch?.photoUri,
+                            state = voicemailState,
+                            onPickUp = {
+                                com.ashudialer.app.telecom.VoicemailEngine.takeOver(current)
+                                logCallAsync(app, number, displayName, CallDirection.INCOMING)
+                            },
+                            onEnd = {
+                                isEndingCall = true
+                                runCatching { current.disconnect() }
+                            }
+                        )
                     }
                 }
             }

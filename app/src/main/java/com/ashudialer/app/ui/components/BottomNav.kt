@@ -144,18 +144,15 @@ fun DialerBottomNav(
     }
     val position: () -> Float = { if (dragPosition.isNaN()) glide.value else dragPosition }
 
-    // v4 Personalize > Bottom bar: a floating glass pill (default) or a full-width docked bar.
+    // The bar itself has NO background any more: no glass pill, no border, no shadow. The tab buttons simply float
+    // on the page. (Personalize > Bottom bar still picks the spacing: a little side margin for "floating", none
+    // for "docked" - but neither one paints anything behind the buttons.)
     val navDocked = style.navStyle == AshuStyle.NAV_DOCKED
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
             .then(if (navDocked) Modifier else Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
-            .liquidGlass(
-                palette = palette,
-                shape = if (navDocked) RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp) else RoundedCornerShape(28.dp),
-                tintAlpha = 0.9f
-            )
             .padding(vertical = 8.dp, horizontal = 4.dp)
     ) {
         BoxWithConstraints(
@@ -206,7 +203,8 @@ fun DialerBottomNav(
             val cellW = maxWidth / tabs.size
             val cellWpx = with(LocalDensity.current) { cellW.toPx() }
 
-            // The glass pill: translucent fill, a soft top-to-bottom sheen and a bright hairline edge.
+            // The selection marker under the active tab: only a very soft tint (no edge, no sheen), so the buttons
+            // still read as floating in the air and just the chosen one is gently highlighted.
             Box(
                 Modifier
                     .width(cellW)
@@ -224,10 +222,9 @@ fun DialerBottomNav(
                     .clip(RoundedCornerShape(18.dp))
                     .background(
                         Brush.verticalGradient(
-                            listOf(palette.accentSoft, palette.accentSoft.copy(alpha = 0.62f))
+                            listOf(palette.accentSoft.copy(alpha = 0.55f), palette.accentSoft.copy(alpha = 0.32f))
                         )
                     )
-                    .border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
             )
 
             Row(Modifier.fillMaxSize()) {

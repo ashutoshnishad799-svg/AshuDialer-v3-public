@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased - full-screen dialer, floating bottom buttons, built-in answering machine
+
+- **The floating dialer window is gone.** The green round Dialer button above the bottom bar now opens a FULL-SCREEN dialer
+  (the same keypad as the Dialer tab, with a close arrow and a Voicemail shortcut). The Recents round button is unchanged.
+- **The bottom bar has no background any more** (no glass pill, border or shadow): the tab buttons float on the page. Only a very
+  soft tint marks the selected tab. The system navigation bar was already transparent.
+- **Answering machine (Voicemail > Setup).** When a call keeps ringing for the chosen time (10-30 s) and you do not answer or
+  decline, the app picks it up, switches to the loudspeaker, plays an English greeting (a woman's or a man's voice reading your
+  own text, any English voice from the list, or your own recording), plays a beep and records the caller's message. Then it hangs
+  up, saves the message, turns the call into a MISSED call in the call log and shows "Missed call" + "New voicemail".
+  - **Whose calls**: all numbers / only selected numbers / all except selected numbers / only numbers that are not saved
+    contacts. Numbers can be typed or picked from contacts.
+  - Messages (play, call back, delete, delete all) live in Voicemail > Messages, and a "Voicemail" play chip appears next to the
+    missed call in Recents. The call screen shows what the machine is doing and has "Pick up" (take the call yourself) and "End".
+  - It never answers while you are on another call. New permission: RECORD_AUDIO (asked only when you turn the machine on or
+    record a greeting) and a short "microphone" foreground service while a message is recorded.
+  - Carrier voicemail (SIM voicemail number, long-press 1) is unchanged and now sits on the "Carrier" page.
+
 ## 2.3.2 - 11 November 2026
 
 - **Call recording: "cannot create the folder .../Android/data/<app>/cache" is fixed at the root.** On some ROMs the app is not

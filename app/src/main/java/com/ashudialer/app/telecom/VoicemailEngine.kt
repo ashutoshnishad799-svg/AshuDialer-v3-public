@@ -1,0 +1,572 @@
+/*
+ * Ashu Phone
+ * Copyright (C) 2026 Ashutosh Nishad
+ *
+ * This file is part of Ashu Phone, licensed under the GNU General Public
+ * License, version 3 or (at your option) any later version.
+ * See the LICENSE file in the project root. This program comes with ABSOLUTELY NO WARRANTY.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+package com.ashudialer.app.telecom
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.CallLog
+import android.telecom.Call
+import android.telecom.CallAudioState
+import android.telecom.VideoProfile
+import android.util.Log
+import androidx.core.content.ContextCompat
+import com.ashudialer.app.AshuDialerApp
+import com.ashudialer.app.data.VoicemailConfig
+import com.ashudialer.app.data.VoicemailMessage
+import com.ashudialer.app.data.VoicemailRepository
+import com.ashudialer.app.data.VoicemailSettings
+import com.ashudialer.app.data.db.CallDirection
+import com.ashudialer.app.util.phoneNumbersMatch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+private const val VM_TAG = "VoicemailEngine"
+
+/**
+ * The built-in answering machine.
+ *
+ * How a call goes:
+ *  1. A call starts ringing -> [onIncomingCall] starts a timer (Voicemail settings > "Pick up after").
+ *  2. The timer runs out and the call is STILL ringing (not answered, not declined) -> the "which numbers" rule is
+ *     checked (all numbers / only selected / all except selected / only unsaved numbers) and, if it says yes, the app
+ *     answers the call itself - but only when it is the only call.
+ *  3. Once the call is active a [VoicemailSession] runs: loudspeaker on, microphone on, the greeting is played (an English
+ *     voice, a woman or a man, or the person's own recording), a beep, then the caller's message is recorded.
+ *  4. The message ends when the caller stops talking, hangs up, or the longest length is reached. The app then hangs up,
+ *     saves the message, fixes the call log so the call shows as MISSED, and shows "Missed call" + "New voicemail".
+ *
+ * The person can also tap "Pick up" on the call screen while the machine is talking: the machine stops and it is an
+ * ordinary call from then on ([takeOver]).
+ *
+ * Android has no way to feed sound straight into a phone call, so the greeting goes out through the LOUDSPEAKER and the
+ * phone's own microphone carries it to the caller; the caller's voice is recorded the same way, from the loudspeaker.
+ */
+object VoicemailEngine {
+
+    private const val SETTLE_MS = 1_300L
+    private const val ANSWER_CONFIRM_MS = 12_000L
+
+    enum class Phase { IDLE, CONNECTING, GREETING, RECORDING }
+
+    /** What the call screen shows while the machine has the call. */
+    data class UiState(
+        val active: Boolean = false,
+        val callHash: Int = 0,
+        val phase: Phase = Phase.IDLE,
+        val recordedMs: Long = 0L,
+        val maxMs: Long = 0L,
+        val level: Int = 0,
+        val callerName: String = "",
+        val callerNumber: String = ""
+    )
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private val main = Handler(Looper.getMainLooper())
+    private val lock = Any()
+
+    /** Calls waiting for the "pick up after" timer. */
+    private val pending = HashMap<Call, Runnable>()
+
+    /** Calls the machine answered and still owns. */
+    private val owned = HashSet<Call>()
+
+    /**
+     * Calls the machine has already finished with (message saved, call log and notifications done or on their way) but
+     * whose "disconnected" message from the phone has not arrived yet. The in-call service must not log those again.
+     */
+    private val finished = HashSet<Call>()
+    private var session: VoicemailSession? = null
+
+    fun hasMicPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    /** True while the machine owns this call (it answered it and has not given it back or finished with it). */
+    fun isVoicemailCall(call: Call): Boolean = synchronized(lock) { call in owned }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Calls from the in-call service
+    // ------------------------------------------------------------------------------------------------------------
+
+    /** A call is ringing. [nameProvider] gives the best name for the caller at the moment it is needed. */
+    fun onIncomingCall(service: PixelInCallService, call: Call, number: String, nameProvider: () -> String) {
+        val ctx = service.applicationContext
+        val config = VoicemailSettings.get(ctx).current()
+        if (!config.enabled || !hasMicPermission(ctx)) return
+        if (call.state != Call.STATE_RINGING) return
+        val task = Runnable { onTimerFired(service, call, number, nameProvider) }
+        synchronized(lock) {
+            pending.remove(call)?.let { main.removeCallbacks(it) }
+            pending[call] = task
+        }
+        main.postDelayed(task, config.answerAfterSeconds * 1000L)
+    }
+
+    /** Every state change of every call. */
+    fun onCallStateChanged(service: PixelInCallService, call: Call, state: Int, nameProvider: () -> String) {
+        if (state != Call.STATE_RINGING) cancelPending(call)
+        if (state == Call.STATE_ACTIVE && isVoicemailCall(call)) {
+            startSession(service, call, nameProvider)
+        }
+    }
+
+    /**
+     * The call is over. Returns true when the machine is taking care of the call's ending itself (saving the message,
+     * the call log, the notifications) - the service must then NOT log it as answered or as missed on its own.
+     */
+    fun onCallDisconnected(call: Call): Boolean {
+        cancelPending(call)
+        val s = synchronized(lock) { session }
+        if (s != null && s.call === call) {
+            s.callEnded = true
+            return true
+        }
+        // The machine hung up by itself and was already done by the time the phone reported the call as over.
+        if (synchronized(lock) { finished.remove(call) }) return true
+        val wasOurs = synchronized(lock) { owned.remove(call) }
+        if (wasOurs) resetUi()
+        return false
+    }
+
+    fun onCallRemoved(call: Call) {
+        cancelPending(call)
+        synchronized(lock) { finished.remove(call) }
+    }
+
+    /** The in-call service is going away: stop everything. */
+    fun onServiceDestroyed() {
+        val tasks = synchronized(lock) {
+            val copy = pending.values.toList()
+            pending.clear()
+            copy
+        }
+        tasks.forEach { main.removeCallbacks(it) }
+        val s = synchronized(lock) { session }
+        s?.callEnded = true
+    }
+
+    /** "Pick up" on the call screen: the machine stops and the call carries on as a normal call. */
+    fun takeOver(call: Call) {
+        val s = synchronized(lock) { session }
+        if (s == null || s.call !== call) {
+            // The machine has answered but has not started talking yet: just give the call back. It is already being
+            // answered, so it simply becomes an ordinary active call.
+            val wasOurs = synchronized(lock) { owned.remove(call) }
+            if (wasOurs) resetUi()
+            return
+        }
+        s.takeOver = true
+        main.post {
+            val service = PixelInCallService.instance
+            runCatching { service?.setAudioRoute(CallAudioState.ROUTE_WIRED_OR_EARPIECE) }
+            runCatching { service?.requestMuted(false) }
+            runCatching { service?.adoptAsNormalCall(call) }
+        }
+        resetUi()
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Timer, number rules, answering
+    // ------------------------------------------------------------------------------------------------------------
+
+    private fun cancelPending(call: Call) {
+        val task = synchronized(lock) { pending.remove(call) }
+        if (task != null) main.removeCallbacks(task)
+    }
+
+    private fun anotherCallIsLive(call: Call): Boolean =
+        PixelInCallService.allCalls.any { it !== call && it.parent == null && it.state != Call.STATE_DISCONNECTED }
+
+    private fun onTimerFired(service: PixelInCallService, call: Call, number: String, nameProvider: () -> String) {
+        synchronized(lock) { pending.remove(call) }
+        if (call.state != Call.STATE_RINGING) return
+        val ctx = service.applicationContext
+        val config = VoicemailSettings.get(ctx).current()
+        if (!config.enabled || !hasMicPermission(ctx)) return
+        // Never pick up over a call the person is already on.
+        if (anotherCallIsLive(call)) return
+        if (synchronized(lock) { session != null || owned.isNotEmpty() }) return
+
+        // The "which numbers" rule can need a contacts lookup, so it is decided off the main thread.
+        Thread({
+            val saved = if (config.scope == VoicemailConfig.SCOPE_UNKNOWN) isSavedContact(ctx, number) else false
+            val applies = config.appliesTo(number, saved)
+            if (applies) main.post { answerNow(service, call, number, nameProvider) }
+        }, "AshuVoicemailGate").start()
+    }
+
+    private fun isSavedContact(ctx: Context, number: String): Boolean {
+        if (number.isBlank() || number == "Unknown") return false
+        val app = ctx.applicationContext as? AshuDialerApp ?: return false
+        return try {
+            runBlocking { app.contactsRepository.lookupNameForNumber(number) } != null
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun answerNow(service: PixelInCallService, call: Call, number: String, nameProvider: () -> String) {
+        if (call.state != Call.STATE_RINGING) return
+        val ctx = service.applicationContext
+        val config = VoicemailSettings.get(ctx).current()
+        if (!config.enabled || !hasMicPermission(ctx)) return
+        if (anotherCallIsLive(call)) return
+        val taken = synchronized(lock) {
+            if (session != null || owned.isNotEmpty()) false else owned.add(call)
+        }
+        if (!taken) return
+
+        val name = runCatching { nameProvider() }.getOrDefault(number)
+        _state.value = UiState(
+            active = true,
+            callHash = System.identityHashCode(call),
+            phase = Phase.CONNECTING,
+            maxMs = config.maxMessageSeconds * 1000L,
+            callerName = name,
+            callerNumber = number
+        )
+        try {
+            call.answer(VideoProfile.STATE_AUDIO_ONLY)
+        } catch (e: Exception) {
+            Log.w(VM_TAG, "Could not pick up the call", e)
+            synchronized(lock) { owned.remove(call) }
+            resetUi()
+            return
+        }
+        // If the phone never reports the call as active, let go of it.
+        main.postDelayed({
+            val stuck = synchronized(lock) { call in owned && session?.call !== call }
+            if (stuck && call.state != Call.STATE_ACTIVE) {
+                synchronized(lock) { owned.remove(call) }
+                resetUi()
+            }
+        }, ANSWER_CONFIRM_MS)
+    }
+
+    private fun startSession(service: PixelInCallService, call: Call, nameProvider: () -> String) {
+        val ctx = service.applicationContext
+        val config = VoicemailSettings.get(ctx).current()
+        val number = call.details?.handle?.schemeSpecificPart ?: "Unknown"
+        val name = runCatching { nameProvider() }.getOrDefault(number)
+        val callTime = call.details?.creationTimeMillis?.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val created: VoicemailSession? = synchronized(lock) {
+            if (session != null) null else VoicemailSession(ctx, call, number, name, callTime, config).also { session = it }
+        }
+        val s = created ?: return
+        _state.value = UiState(
+            active = true,
+            callHash = System.identityHashCode(call),
+            phase = Phase.CONNECTING,
+            maxMs = config.maxMessageSeconds * 1000L,
+            callerName = name,
+            callerNumber = number
+        )
+        VoicemailService.start(ctx)
+        s.start()
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Used by the session
+    // ------------------------------------------------------------------------------------------------------------
+
+    internal fun setPhase(phase: Phase) {
+        _state.value = _state.value.copy(phase = phase)
+    }
+
+    internal fun onLevel(level: Int, elapsedMs: Long) {
+        _state.value = _state.value.copy(level = level, recordedMs = elapsedMs)
+    }
+
+    private fun resetUi() {
+        _state.value = UiState()
+    }
+
+    private fun finishSession(s: VoicemailSession) {
+        synchronized(lock) {
+            owned.remove(s.call)
+            if (session === s) session = null
+            // Not for a call the person took over (it carries on as a normal call) and not for one that is already over.
+            if (!s.takeOver && !s.callEnded) finished.add(s.call)
+        }
+        resetUi()
+    }
+
+    /** Everything that happens after the machine is done with the call. Runs on the session's own thread. */
+    internal fun conclude(s: VoicemailSession) {
+        val ctx = s.ctx
+        val repo = VoicemailRepository.get(ctx)
+        s.restoreAudio()
+
+        if (s.takeOver) {
+            // The person took the call themselves: nothing is kept, nothing is logged here.
+            s.recordedFile?.let { runCatching { it.delete() } }
+            finishSession(s)
+            VoicemailService.stop(ctx)
+            return
+        }
+
+        // The machine is done (or the caller already left): hang up if the caller is still on the line.
+        if (!s.callEnded) {
+            main.post { runCatching { s.call.disconnect() } }
+        }
+
+        var saved: VoicemailMessage? = null
+        val file = s.recordedFile
+        val result = s.recordResult
+        if (file != null && result != null) {
+            val worthKeeping = result.ok && result.durationMs >= 1_500L && (result.voiceHeard || result.peak >= 3_000)
+            if (worthKeeping) {
+                VoiceRecorder.normalize(file)
+                val length = VoiceRecorder.durationMs(file).takeIf { it > 0L } ?: result.durationMs
+                val message = VoicemailMessage(
+                    id = System.currentTimeMillis(),
+                    number = s.number,
+                    name = s.name,
+                    callTimeMillis = s.callTimeMillis,
+                    durationMs = length,
+                    fileName = file.name
+                )
+                repo.add(message)
+                repo.reportProblem(null)
+                saved = message
+            } else {
+                runCatching { file.delete() }
+                if (!result.ok) repo.reportProblem(result.problem)
+            }
+        } else {
+            file?.let { runCatching { it.delete() } }
+        }
+        s.problem?.let { repo.reportProblem(it) }
+
+        finishSession(s)
+        VoicemailService.stop(ctx)
+
+        if (saved != null) {
+            VoicemailNotifications.showNewMessage(ctx, saved, repo.unreadCount.value)
+        }
+        runCatching {
+            CallNotificationHelper.showMissedCallNotification(ctx, callerName = s.name, callerNumber = s.number)
+        }
+        settleCallLog(ctx, s)
+    }
+
+    /**
+     * The phone logs a call the machine picked up as "incoming, answered". The person never answered it, so it is turned
+     * into a MISSED call in the system call log and pulled into Recents. If that is not possible (no call-log access, or
+     * the phone wrote no entry) the call is simply added to Recents as missed.
+     */
+    private fun settleCallLog(ctx: Context, s: VoicemailSession) {
+        val app = ctx.applicationContext as? AshuDialerApp ?: return
+        val fixed = try {
+            markLogAsMissed(ctx, s.number, s.callTimeMillis)
+        } catch (e: Exception) {
+            Log.w(VM_TAG, "Could not fix the system call log", e)
+            false
+        }
+        try {
+            runBlocking {
+                if (fixed) {
+                    app.callLogRepository.syncFromSystem(app.systemCallLogRepository)
+                } else {
+                    app.callLogRepository.logCall(number = s.number, name = s.name, direction = CallDirection.MISSED)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(VM_TAG, "Could not update Recents", e)
+        }
+    }
+
+    private fun markLogAsMissed(ctx: Context, number: String, callTimeMillis: Long): Boolean {
+        val read = ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CALL_LOG)
+        val write = ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_CALL_LOG)
+        if (read != PackageManager.PERMISSION_GRANTED || write != PackageManager.PERMISSION_GRANTED) return false
+
+        val resolver = ctx.contentResolver
+        val since = callTimeMillis - 20_000L
+        val wantBlank = number.isBlank() || number == "Unknown"
+        // Telecom writes its own row a moment after the call ends, so look for it a few times.
+        for (attempt in 0 until 7) {
+            Thread.sleep(if (attempt == 0) 1_200L else 1_400L)
+            var foundId = -1L
+            resolver.query(
+                CallLog.Calls.CONTENT_URI,
+                arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER),
+                "${CallLog.Calls.TYPE} = ? AND ${CallLog.Calls.DATE} >= ?",
+                arrayOf(CallLog.Calls.INCOMING_TYPE.toString(), since.toString()),
+                "${CallLog.Calls.DATE} DESC"
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val rowNumber = cursor.getString(1).orEmpty()
+                    val same = if (wantBlank) {
+                        rowNumber.isBlank()
+                    } else {
+                        rowNumber == number || phoneNumbersMatch(rowNumber, number)
+                    }
+                    if (same) {
+                        foundId = cursor.getLong(0)
+                        break
+                    }
+                }
+            }
+            if (foundId >= 0L) {
+                val values = ContentValues().apply {
+                    put(CallLog.Calls.TYPE, CallLog.Calls.MISSED_TYPE)
+                    put(CallLog.Calls.DURATION, 0)
+                    put(CallLog.Calls.NEW, 1)
+                    put(CallLog.Calls.IS_READ, 0)
+                }
+                val updated = resolver.update(
+                    ContentUris.withAppendedId(CallLog.Calls.CONTENT_URI, foundId), values, null, null
+                )
+                return updated > 0
+            }
+        }
+        return false
+    }
+}
+
+/** One call being handled by the answering machine. Runs on its own thread. */
+internal class VoicemailSession(
+    val ctx: Context,
+    val call: Call,
+    val number: String,
+    val name: String,
+    val callTimeMillis: Long,
+    val config: VoicemailConfig
+) {
+    @Volatile
+    var callEnded = false
+
+    @Volatile
+    var takeOver = false
+
+    @Volatile
+    var recordedFile: File? = null
+
+    @Volatile
+    var recordResult: VoiceRecorder.Result? = null
+
+    /** A problem worth telling the person about (for example: no voice could read the greeting). */
+    @Volatile
+    var problem: String? = null
+
+    private var savedVolume: Int = -1
+
+    private fun stopped(): Boolean = callEnded || takeOver
+
+    fun start() {
+        Thread({ runAll() }, "AshuVoicemail").start()
+    }
+
+    private fun runAll() {
+        try {
+            body()
+        } catch (e: Throwable) {
+            Log.e(VM_TAG, "The answering machine hit an error", e)
+            problem = "Something went wrong while taking the message"
+        } finally {
+            try {
+                VoicemailEngine.conclude(this)
+            } catch (e: Throwable) {
+                Log.e(VM_TAG, "The answering machine could not finish up", e)
+            }
+        }
+    }
+
+    private fun pause(ms: Long): Boolean {
+        val end = SystemClock.elapsedRealtime() + ms
+        while (SystemClock.elapsedRealtime() < end) {
+            if (stopped()) return false
+            Thread.sleep(40L)
+        }
+        return !stopped()
+    }
+
+    private fun body() {
+        // Loudspeaker on, microphone un-muted, call volume up: the greeting reaches the caller through the phone's own
+        // microphone, and the caller's voice reaches our recording through the loudspeaker.
+        val audio = ctx.getSystemService(AudioManager::class.java)
+        if (audio != null) {
+            savedVolume = runCatching { audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL) }.getOrDefault(-1)
+            runCatching {
+                audio.setStreamVolume(
+                    AudioManager.STREAM_VOICE_CALL,
+                    audio.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL),
+                    0
+                )
+            }
+        }
+        Handler(Looper.getMainLooper()).post {
+            val service = PixelInCallService.instance
+            runCatching { service?.requestMuted(false) }
+            runCatching { service?.setAudioRoute(CallAudioState.ROUTE_SPEAKER) }
+        }
+        val speakerDeadline = SystemClock.elapsedRealtime() + 2_000L
+        while (SystemClock.elapsedRealtime() < speakerDeadline && !stopped()) {
+            if (PixelInCallService.callAudioState?.route == CallAudioState.ROUTE_SPEAKER) break
+            Thread.sleep(80L)
+        }
+        // A moment for the audio path to settle, so the caller hears the greeting from its very first word.
+        if (!pause(1_300L)) return
+
+        // 1. the greeting
+        VoicemailEngine.setPhase(VoicemailEngine.Phase.GREETING)
+        val repo = VoicemailRepository.get(ctx)
+        var played = false
+        if (config.greetingMode == VoicemailConfig.GREETING_RECORDED && repo.hasRecordedGreeting()) {
+            played = VoicemailAudio.playFile(ctx, repo.greetingFile(), VoicemailAudio.USAGE_IN_CALL) { stopped() }
+        }
+        if (!played && !stopped()) {
+            played = VoicemailAudio.speak(ctx, config, VoicemailAudio.USAGE_IN_CALL) { stopped() }
+            if (!played && !stopped()) {
+                problem = "No voice could read the greeting. Install Google Speech Services (text-to-speech) or record your own greeting."
+            }
+        }
+        if (stopped()) return
+
+        // 2. the beep
+        VoicemailAudio.beep(AudioManager.STREAM_VOICE_CALL) { stopped() }
+        if (stopped()) return
+
+        // 3. the caller's message
+        VoicemailEngine.setPhase(VoicemailEngine.Phase.RECORDING)
+        val out = repo.newMessageFile()
+        recordedFile = out
+        val rules = VoiceRecorder.Rules(
+            maxMs = config.maxMessageSeconds * 1000L,
+            giveUpIfNoVoiceMs = 12_000L,
+            endAfterQuietMs = 6_000L,
+            detectBlockedMic = true
+        )
+        val startedAt = SystemClock.elapsedRealtime()
+        recordResult = VoiceRecorder(ctx).record(out, rules, { stopped() }) { level ->
+            VoicemailEngine.onLevel(level, SystemClock.elapsedRealtime() - startedAt)
+        }
+    }
+
+    /** Puts the call volume back the way the person had it. */
+    fun restoreAudio() {
+        if (savedVolume < 0) return
+        val audio = ctx.getSystemService(AudioManager::class.java)
+        runCatching { audio?.setStreamVolume(AudioManager.STREAM_VOICE_CALL, savedVolume, 0) }
+    }
+}

@@ -252,6 +252,7 @@ class PixelInCallService : InCallService() {
         // survive a Telecom/OEM service restart. A stale Call object can make
         // currentCall point at a disconnected call and the next UI launch can
         // immediately close or show the wrong caller.
+        runCatching { VoicemailEngine.onServiceDestroyed() }
         _allCalls.toList().forEach { call ->
             runCatching { call.unregisterCallback(callCallback) }
         }
@@ -327,6 +328,18 @@ class PixelInCallService : InCallService() {
             Log.d(TAG, "Call state changed: $state")
             notifyListeners()
 
+            // The built-in answering machine: it sees every state change (it starts its session when a call it picked
+            // up becomes active, and cancels its pick-up timer once the call is no longer ringing).
+            try {
+                VoicemailEngine.onCallStateChanged(this@PixelInCallService, call, state) { voicemailCallerName(call) }
+                if (state == Call.STATE_RINGING && call.details?.callDirection == Call.Details.DIRECTION_INCOMING) {
+                    val ringingNumber = call.details?.handle?.schemeSpecificPart ?: "Unknown"
+                    VoicemailEngine.onIncomingCall(this@PixelInCallService, call, ringingNumber) { voicemailCallerName(call) }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Answering machine state hook failed", e)
+            }
+
             try {
                 handleStateForNotification(call, state)
             } catch (e: Exception) {
@@ -334,7 +347,7 @@ class PixelInCallService : InCallService() {
             }
 
 
-            if (state == Call.STATE_ACTIVE) {
+            if (state == Call.STATE_ACTIVE && !VoicemailEngine.isVoicemailCall(call)) {
                 // v2.3: one short buzz the FIRST time this call becomes active (coming back from hold does not buzz again).
                 val firstTimeActive = callKey(call)?.let { loggedAsAnswered.add(it) } ?: false
                 if (firstTimeActive && call.details?.hasProperty(Call.Details.PROPERTY_CONFERENCE) != true) {
@@ -344,12 +357,21 @@ class PixelInCallService : InCallService() {
             }
 
             if (state == Call.STATE_DISCONNECTED) {
-                // v2.3: two short buzzes when a call that really connected is over. Read BEFORE the missed-call logic runs.
-                val wasConnected = callKey(call)?.let { it in loggedAsAnswered } ?: false
-                if (wasConnected && call.details?.hasProperty(Call.Details.PROPERTY_CONFERENCE) != true) {
-                    buzzForCallEvent(connected = false)
+                // A call the answering machine took is finished (saved, logged as missed, notified) by the machine itself.
+                val handledByVoicemail = try {
+                    VoicemailEngine.onCallDisconnected(call)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Answering machine disconnect hook failed", e)
+                    false
                 }
-                handleMissedCallLogging(call)
+                if (!handledByVoicemail) {
+                    // v2.3: two short buzzes when a call that really connected is over. Read BEFORE the missed-call logic runs.
+                    val wasConnected = callKey(call)?.let { it in loggedAsAnswered } ?: false
+                    if (wasConnected && call.details?.hasProperty(Call.Details.PROPERTY_CONFERENCE) != true) {
+                        buzzForCallEvent(connected = false)
+                    }
+                    handleMissedCallLogging(call)
+                }
                 call.unregisterCallback(this)
             }
         }
@@ -494,6 +516,11 @@ class PixelInCallService : InCallService() {
         if (isIncoming) {
             vibrateForIncomingCall(number)
             try {
+                VoicemailEngine.onIncomingCall(this, call, number) { voicemailCallerName(call) }
+            } catch (e: Exception) {
+                Log.e(TAG, "Answering machine could not arm its timer", e)
+            }
+            try {
                 startContactLookup(call, number)
                 val carrierName = call.details?.callerDisplayName?.takeIf { it.isNotBlank() }
                 val displayName = nameForCall(number, carrierName)
@@ -510,6 +537,7 @@ class PixelInCallService : InCallService() {
     override fun onCallRemoved(call: Call) {
         super.onCallRemoved(call)
         Log.d(TAG, "Call removed, remaining=${_allCalls.size - 1}")
+        runCatching { VoicemailEngine.onCallRemoved(call) }
         call.unregisterCallback(callCallback)
         _allCalls.remove(call)
         notifyListeners()
@@ -529,6 +557,27 @@ class PixelInCallService : InCallService() {
             loggedAsMissed.remove(it)
             loggedAsAnswered.remove(it)
         }
+    }
+
+    /** The best name for a caller right now (saved contact, else the carrier's name, else the number): used by the answering machine. */
+    private fun voicemailCallerName(call: Call): String {
+        val number = call.details?.handle?.schemeSpecificPart ?: "Unknown"
+        val carrierName = call.details?.callerDisplayName?.takeIf { it.isNotBlank() }
+        return nameForCall(number, carrierName)
+    }
+
+    /**
+     * The person picked up while the answering machine was taking the call (the "Pick up" button): from now on it is an
+     * ordinary answered call, so it must never be logged as missed when it ends.
+     */
+    fun adoptAsNormalCall(call: Call) {
+        callKey(call)?.let { loggedAsAnswered.add(it) }
+        try {
+            refreshNotificationFromCalls()
+        } catch (e: Exception) {
+            Log.w(TAG, "Notification refresh after pick-up failed", e)
+        }
+        notifyListeners()
     }
 
     private val resolvedContactNames = mutableMapOf<String, String?>()

@@ -62,6 +62,14 @@ import androidx.compose.ui.unit.sp
 import com.ashudialer.app.data.RecentCall
 import com.ashudialer.app.data.Contact
 import com.ashudialer.app.data.db.CallDirection
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.ui.platform.LocalContext
+import com.ashudialer.app.data.VoicemailMessage
+import com.ashudialer.app.data.VoicemailRepository
+import com.ashudialer.app.telecom.VoicemailNotifications
+import com.ashudialer.app.telecom.VoicemailPlayer
+import com.ashudialer.app.util.phoneNumbersMatch
 import com.ashudialer.app.ui.components.Avatar
 import com.ashudialer.app.ui.components.BothWayIcon
 import com.ashudialer.app.ui.components.DirectionIcon
@@ -140,6 +148,14 @@ fun RecentsScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalDialerPalette.current
+    // Answering machine: a missed call the machine took a message for gets a small "Voicemail" play chip.
+    val voicemailContext = LocalContext.current
+    val voicemailRepo = remember { VoicemailRepository.get(voicemailContext) }
+    val voicemailMessages by voicemailRepo.messages.collectAsState()
+    val voicemailPlay by VoicemailPlayer.state.collectAsState()
+    DisposableEffect(Unit) {
+        onDispose { VoicemailPlayer.stop() }
+    }
     var filter by remember { mutableStateOf("All") }
     var searchQuery by remember { mutableStateOf("") }
     // v2.3: tapping the search bar opens the full search screen (SearchOverlay). It keeps its own text, so the
@@ -420,8 +436,27 @@ fun RecentsScreen(
                                     .fillMaxWidth()
                                     .liquidGlass(palette, shape)
                             ) {
+                                val rowVoicemail: VoicemailMessage? = if (call.direction == CallDirection.MISSED) {
+                                    voicemailMessages.firstOrNull {
+                                        kotlin.math.abs(it.callTimeMillis - call.timestampMillis) <= 6 * 60 * 1000L &&
+                                            phoneNumbersMatch(it.number, call.phoneNumber)
+                                    }
+                                } else null
                                 RecentRow(
                                     call = call,
+                                    voicemail = rowVoicemail,
+                                    voicemailPlaying = rowVoicemail != null && voicemailPlay.playingKey == "msg-${rowVoicemail.id}",
+                                    onToggleVoicemail = {
+                                        val vm = rowVoicemail
+                                        if (vm != null) {
+                                            val key = "msg-${vm.id}"
+                                            if (voicemailPlay.playingKey == key) {
+                                                VoicemailPlayer.stop()
+                                            } else if (VoicemailPlayer.play(key, voicemailRepo.fileFor(vm))) {
+                                                voicemailRepo.markHeard(vm.id)
+                                            }
+                                        }
+                                    },
                                     onCall = { onCall(call) },
                                     onOpenActions = { actionTarget = call },
                                     onAvatarClick = { onViewOrAddContact(call) },
@@ -800,6 +835,9 @@ private fun tomorrowMorningMillis(): Long {
 @Composable
 private fun RecentRow(
     call: RecentCall,
+    voicemail: VoicemailMessage? = null,
+    voicemailPlaying: Boolean = false,
+    onToggleVoicemail: () -> Unit = {},
     onCall: () -> Unit,
     onOpenActions: () -> Unit,
     onAvatarClick: () -> Unit,
@@ -903,6 +941,36 @@ private fun RecentRow(
                     fontSize = 13.5.sp,
                     color = if (isMissed) palette.danger.copy(alpha = 0.85f) else palette.textSecondary
                 )
+            }
+            if (voicemail != null && !selectionMode) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(palette.accentSoft)
+                        .clickable(onClick = onToggleVoicemail)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        if (voicemailPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (voicemailPlaying) "Pause voicemail" else "Play voicemail",
+                        tint = palette.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = (if (voicemailPlaying) "Playing voicemail" else "Voicemail") + " \u00B7 " +
+                            VoicemailNotifications.formatLength(voicemail.durationMs),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.accent
+                    )
+                    if (!voicemail.heard) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(palette.accent))
+                    }
+                }
             }
         }
         if (!selectionMode) {

@@ -96,13 +96,14 @@ fun dialerSpeedFactor(id: String): Float = when (id) {
 }
 
 /**
- * The round shortcut buttons above the bottom bar, and the solid windows they open.
+ * The round shortcut buttons above the bottom bar.
  *
- *  - a solid round button sits at the bottom-right, just above the bar (Dialer on Recents, Recents elsewhere);
- *  - tapping it opens a SOLID card that grows out of that very button - one spring drives the scale (pivoting on the
- *    button's own centre), the fade and, for the dialer, the keys arriving one after another;
- *  - the page behind is only dimmed, the card itself is opaque. A swipe down on its handle, a tap outside, the
- *    button (now a close X) or Back closes it, and it shrinks back into the button;
+ *  - the green Dialer button no longer opens a small floating card. It opens the FULL-SCREEN dialer ([onOpenDialer]);
+ *    the floating dialer window is gone for good;
+ *  - the Recents button still opens a SOLID card that grows out of that very button - one spring drives the scale
+ *    (pivoting on the button's own centre) and the fade;
+ *  - the page behind the Recents card is only dimmed, the card itself is opaque. A swipe down on its handle, a tap
+ *    outside, the button (now a close X) or Back closes it, and it shrinks back into the button;
  *  - [springOpen] off = a quick fade instead of the spring, [speed] = see [dialerSpeedFactor].
  */
 @Composable
@@ -110,42 +111,30 @@ fun FloatingQuickAccess(
     palette: DialerPalette,
     showDialerFab: Boolean,
     showRecentsFab: Boolean,
-    dialerOpen: Boolean,
     recentsOpen: Boolean,
-    onToggleDialer: () -> Unit,
+    onOpenDialer: () -> Unit,
     onToggleRecents: () -> Unit,
     onDismiss: () -> Unit,
-    dialerContent: @Composable (entrance: () -> Float, onInfo: (Float, Boolean) -> Unit) -> Unit,
     recentsContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     springOpen: Boolean = true,
     speed: Float = 1f
 ) {
-    val dialerProgress = rememberWindowProgress(dialerOpen, springOpen, speed)
     val recentsProgress = rememberWindowProgress(recentsOpen, springOpen, speed)
-    // A window stays composed while it is open OR still animating shut. These three reads only change at the start
+    // A window stays composed while it is open OR still animating shut. These reads only change at the start
     // and the end of an animation, so the frames in between never recompose this function.
-    val dialerShown = dialerOpen || dialerProgress.isRunning || dialerProgress.targetValue > 0f
     val recentsShown = recentsOpen || recentsProgress.isRunning || recentsProgress.targetValue > 0f
     val bothFabs = showRecentsFab && showDialerFab
     val bottomGap = if (bothFabs) 132.dp else 78.dp
-    val dialerEntrance = remember(dialerProgress) { { dialerProgress.value } }
-    // reported by the dialer: how much of its top may stay folded away at rest, and whether suggestions are showing
-    var dialerTrimDp by remember { mutableFloatStateOf(0f) }
-    var dialerExpanded by remember { mutableStateOf(false) }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
-        // The window's FULL height. At rest it shows only the lower part of it (see SolidWindow), so a tall value costs
-        // nothing; it is what leaves room for two suggestion rows AND comfortable keys when numbers are typed.
-        val dialerFraction = if (maxHeight < 640.dp) 0.94f else 0.90f
-
-        if (dialerShown || recentsShown) {
+        if (recentsShown) {
             // The dim layer: a plain scrim (the page is only darkened, never faded to an empty backdrop).
             Box(
                 Modifier
                     .fillMaxSize()
                     .drawBehind {
-                        val k = maxOf(dialerProgress.value, recentsProgress.value).coerceIn(0f, 1f)
+                        val k = recentsProgress.value.coerceIn(0f, 1f)
                         drawRect(Color.Black.copy(alpha = (if (palette.isDark) 0.52f else 0.34f) * k))
                     }
                     .clickable(
@@ -154,28 +143,7 @@ fun FloatingQuickAccess(
                         onClick = onDismiss
                     )
             )
-        }
 
-        if (dialerShown) {
-            SolidWindow(
-                palette = palette,
-                progress = dialerProgress,
-                heightFraction = dialerFraction,
-                bottomGap = bottomGap,
-                originFromBottom = 46.dp,
-                onDismiss = onDismiss,
-                trimDp = dialerTrimDp,
-                expanded = dialerExpanded,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                dialerContent(dialerEntrance) { trim, expanded ->
-                    dialerTrimDp = trim
-                    dialerExpanded = expanded
-                }
-            }
-        }
-
-        if (recentsShown) {
             SolidWindow(
                 palette = palette,
                 progress = recentsProgress,
@@ -201,7 +169,7 @@ fun FloatingQuickAccess(
                 }
             }
             if (showDialerFab) {
-                QuickButton(palette.callGreen, open = dialerOpen, sizeDp = 60, onClick = onToggleDialer) {
+                QuickButton(palette.callGreen, open = false, sizeDp = 60, onClick = onOpenDialer) {
                     Icon(Icons.Filled.Dialpad, contentDescription = "Dialer", tint = Color.White, modifier = Modifier.size(28.dp))
                 }
             }
