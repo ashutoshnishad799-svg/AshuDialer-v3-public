@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased - system-mode module, real voicemail, call recording without Shizuku, Ashu Contacts
+
+- **New: `module/` - flashable Magisk / KernelSU / APatch module with a Web UI** (built by GitHub Actions, attached to every
+  release as `AshuDialer-Module.zip`). It installs Ashu Dialer (and Ashu Contacts) as privileged system apps, grants the
+  permissions, sets the default phone app and applies the runtime permissions. Inspired by how the AxionOS dialer module works.
+- **Real voicemail (module mode).** The greeting is played INTO the call and the caller's voice is recorded straight from the
+  call stream, so you hear nothing. Without the module the answering machine no longer answers on the loudspeaker unless you
+  turn on "Basic loudspeaker mode" (Voicemail > Setup).
+- **Call recording without Shizuku (module mode):** `PrivilegedRecordingService` records from the call stream to .m4a and saves
+  it like every other recording.
+- **My greetings:** keep several greetings (your own recordings or any audio file, e.g. a custom voice) and pick one; add, rename,
+  delete, play.
+- **Ashu Contacts:** a separate contacts app (`:contacts`, package `com.ashudialer.contacts`): list, search, favourites, contact page,
+  add / edit / delete, share, handles "add to contacts" intents.
+- CI: the app is built on its own (`:app:assembleRelease`); Contacts and the module are optional steps that can never block a release.
+
 ## Unreleased - full-screen dialer, floating bottom buttons, built-in answering machine
 
 - **The floating dialer window is gone.** The green round Dialer button above the bottom bar now opens a FULL-SCREEN dialer

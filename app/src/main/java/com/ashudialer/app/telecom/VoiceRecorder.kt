@@ -68,6 +68,7 @@ class VoiceRecorder(context: Context) {
         file: File,
         rules: Rules,
         stopRequested: () -> Boolean,
+        sources: IntArray = SOURCES,
         onLevel: (Int) -> Unit = {}
     ): Result {
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -78,7 +79,7 @@ class VoiceRecorder(context: Context) {
         val bufferBytes = maxOf(minBuffer * 2, 16_384)
 
         var blockedResult: Result? = null
-        for (source in SOURCES) {
+        for (source in sources) {
             if (stopRequested()) break
             val outcome: Attempt? = try {
                 attempt(source, bufferBytes, file, rules, stopRequested, onLevel)
@@ -208,6 +209,15 @@ class VoiceRecorder(context: Context) {
         const val SAMPLE_RATE = 16_000
         private const val BLOCKED_CHECK_MS = 1_500L
         private const val HEADER_BYTES = 44
+
+        /**
+         * Module mode: the caller's voice straight from the call stream (needs the system permission the Ashu Dialer module
+         * grants), the whole call as the fallback.
+         */
+        val PRIVILEGED_SOURCES = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_DOWNLINK,
+            MediaRecorder.AudioSource.VOICE_CALL
+        )
 
         /** Sources tried in this order. During a call some phones only give audio on one of them. */
         private val SOURCES = intArrayOf(

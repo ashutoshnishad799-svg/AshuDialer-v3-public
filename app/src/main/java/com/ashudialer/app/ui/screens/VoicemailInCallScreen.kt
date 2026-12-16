@@ -146,7 +146,11 @@ fun VoicemailInCallScreen(
             Spacer(Modifier.weight(1f))
 
             Text(
-                text = "Tap Pick up to talk to the caller yourself.",
+                text = if (state.mode == VoicemailEngine.AudioMode.REAL) {
+                    "The caller hears your greeting. You hear nothing. Tap Pick up to talk to the caller yourself."
+                } else {
+                    "Basic loudspeaker mode. Tap Pick up to talk to the caller yourself."
+                },
                 fontSize = 13.sp,
                 color = palette.textSecondary,
                 textAlign = TextAlign.Center

@@ -156,29 +156,7 @@ object VoicemailAudio {
         val handle = openTts(context) ?: return false
         val tts = handle.tts
         try {
-            var languageOk = false
-            for (locale in listOf(Locale.US, Locale.UK, Locale("en", "IN"), Locale.ENGLISH)) {
-                val r = tts.setLanguage(locale)
-                if (r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED) {
-                    languageOk = true
-                    break
-                }
-            }
-
-            val voices = englishVoices(tts)
-            val picked = pickVoice(voices, config)
-            if (picked != null) runCatching { tts.setVoice(picked) }
-            if (!languageOk && picked == null) return false
-
-            // When no voice is known to be a woman / a man, the pitch is what tells the two apart.
-            val voiceMatches = picked != null
-            val pitch = when {
-                voiceMatches -> 1.0f
-                config.voiceGender == VoicemailConfig.VOICE_MALE -> 0.80f
-                else -> 1.18f
-            }
-            tts.setPitch(pitch)
-            tts.setSpeechRate(0.92f)
+            if (!applyVoice(tts, config)) return false
             tts.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(usage)
@@ -216,6 +194,81 @@ object VoicemailAudio {
             return true
         } catch (e: Exception) {
             Log.w(TAG, "Speaking the greeting failed", e)
+            return false
+        } finally {
+            handle.close()
+        }
+    }
+
+    /** Picks the English language + the chosen voice and sets pitch / speed. False if nothing can speak English. */
+    private fun applyVoice(tts: TextToSpeech, config: VoicemailConfig): Boolean {
+        var languageOk = false
+        for (locale in listOf(Locale.US, Locale.UK, Locale("en", "IN"), Locale.ENGLISH)) {
+            val r = tts.setLanguage(locale)
+            if (r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED) {
+                languageOk = true
+                break
+            }
+        }
+
+        val voices = englishVoices(tts)
+        val picked = pickVoice(voices, config)
+        if (picked != null) runCatching { tts.setVoice(picked) }
+        if (!languageOk && picked == null) return false
+
+        // When no voice is known to be a woman / a man, the pitch is what tells the two apart.
+        val pitch = when {
+            picked != null -> 1.0f
+            config.voiceGender == VoicemailConfig.VOICE_MALE -> 0.80f
+            else -> 1.18f
+        }
+        tts.setPitch(pitch)
+        tts.setSpeechRate(0.92f)
+        return true
+    }
+
+    /**
+     * Turns the greeting text into a sound file with the chosen voice. This is what lets the answering machine send the
+     * greeting INTO a call in module mode (a file can be played to the call; a TTS engine cannot be pointed at it).
+     * Blocking (a few seconds): call from a background thread.
+     */
+    fun synthesizeToFile(context: Context, config: VoicemailConfig, out: File, cancelled: () -> Boolean): Boolean {
+        val handle = openTts(context) ?: return false
+        val tts = handle.tts
+        try {
+            if (!applyVoice(tts, config)) return false
+            val finished = CountDownLatch(1)
+            val done = AtomicBoolean(false)
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+
+                override fun onDone(utteranceId: String?) {
+                    done.set(true)
+                    finished.countDown()
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    finished.countDown()
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    finished.countDown()
+                }
+            })
+            runCatching { if (out.exists()) out.delete() }
+            val queued = tts.synthesizeToFile(config.greetingText, null, out, "ashu_voicemail_synth")
+            if (queued != TextToSpeech.SUCCESS) return false
+            val deadline = SystemClock.elapsedRealtime() + 40_000L
+            while (!finished.await(100, TimeUnit.MILLISECONDS)) {
+                if (cancelled() || SystemClock.elapsedRealtime() > deadline) {
+                    runCatching { tts.stop() }
+                    break
+                }
+            }
+            return done.get() && out.exists() && out.length() > 1_000L
+        } catch (e: Exception) {
+            Log.w(TAG, "Synthesizing the greeting failed", e)
             return false
         } finally {
             handle.close()

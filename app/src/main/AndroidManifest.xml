@@ -19,6 +19,23 @@
     -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+
+    <!--
+        MODULE MODE (privileged system app). These are signature|privileged permissions: an ordinary install is simply never
+        granted them and nothing changes. The Ashu Dialer module (see /module) installs this app as a system app and lists
+        exactly these in /system/etc/permissions/privapp-permissions-com.ashudialer.app.xml - keep BOTH lists identical.
+          CAPTURE_AUDIO_OUTPUT .............. record the real phone call and the caller's voice (no Shizuku, no speaker)
+          MODIFY_AUDIO_ROUTING / CALL_AUDIO_INTERCEPTION ... play the voicemail greeting INTO the call
+          CAPTURE_VOICE_COMMUNICATION_OUTPUT / BYPASS_CONCURRENT_RECORD_AUDIO_RESTRICTION ... capture while other audio is active
+          READ_PRIVILEGED_PHONE_STATE / MODIFY_PHONE_STATE ... call information and control
+    -->
+    <uses-permission android:name="android.permission.CAPTURE_AUDIO_OUTPUT" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_ROUTING" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.CALL_AUDIO_INTERCEPTION" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.CAPTURE_VOICE_COMMUNICATION_OUTPUT" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.BYPASS_CONCURRENT_RECORD_AUDIO_RESTRICTION" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.MODIFY_PHONE_STATE" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Android 16+: lets the status-bar call chip show the word "Calling" until the call connects. A normal permission
          (granted automatically); older Android versions simply ignore it. -->

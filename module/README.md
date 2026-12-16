@@ -1,0 +1,32 @@
+# Ashu Dialer - System Mode module
+
+A Magisk / KernelSU / APatch module. It puts **Ashu Dialer** (and the separate **Ashu Contacts** app) into the system
+partition as privileged apps. Android then gives them permissions a normal app can never have:
+
+* **Call recording without Shizuku** - the real call is recorded straight from the call stream.
+* **Real voicemail** - the greeting is played INTO the call (the caller hears it) and the caller's voice is recorded from the
+  call stream. You hear nothing: no loudspeaker.
+* All the runtime permissions, default phone app + call screening, battery exemption are applied for you.
+* A **Web UI** (KernelSU / MMRL / WebUI X): status, switches, diagnostics.
+
+## Get it
+GitHub Actions builds it with every app build: open the repository's **Releases** (file `AshuDialer-Module.zip`) or the
+**Actions > AshuDialer-Module** artifact. It contains the APKs of the same build, so they share one signing key.
+
+## Install
+1. Install / update Ashu Dialer normally first (same GitHub build).
+2. Flash `AshuDialer-Module.zip` in Magisk, KernelSU or APatch (KernelSU / APatch also need a mount module such as
+   meta-overlayfs or Mountify).
+3. Reboot. Open the module's Web UI (or press Action in Magisk) and check that everything is green.
+4. In Ashu Dialer: Voicemail > Setup shows "Module mode: real voicemail".
+
+## Safety
+* The module sets `ro.control_privapp_permissions=log`, so a permission missing from the allowlist can never stop the phone
+  from booting.
+* To remove it: disable/remove the module in the manager and reboot. The normal app and its data stay.
+* `module/build_module.sh` warns if the APK asks for a privileged permission that is not in
+  `system/etc/permissions/privapp-permissions-com.ashudialer.app.xml`.
+
+## What differs from the AxionOS module
+That module replaces the ROM's own dialer and contacts. This one adds Ashu Dialer and Ashu Contacts next to whatever the
+ROM has, keeps the app's data, and does not touch other apps.

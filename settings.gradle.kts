@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 rootProject.name = "AshuPhone"
 include(":app")
 include(":appcalls")
+include(":contacts")

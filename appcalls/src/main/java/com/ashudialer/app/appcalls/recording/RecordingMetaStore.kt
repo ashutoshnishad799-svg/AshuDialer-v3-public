@@ -128,8 +128,9 @@ object RecordingMarks {
 
     /** Adds a bookmark at the current point of the recording in progress. False if nothing is recording. */
     fun markNow(): Boolean {
-        if (!RecordingForegroundService.isRecordingNow) return false
-        val started = RecordingForegroundService.startedAtElapsedMs
+        val privRunning = PrivilegedRecordingService.isRecordingNow
+        if (!privRunning && !RecordingForegroundService.isRecordingNow) return false
+        val started = if (privRunning) PrivilegedRecordingService.startedAtElapsedMs else RecordingForegroundService.startedAtElapsedMs
         if (started <= 0L) return false
         pending.add((SystemClock.elapsedRealtime() - started).coerceAtLeast(0L))
         return true

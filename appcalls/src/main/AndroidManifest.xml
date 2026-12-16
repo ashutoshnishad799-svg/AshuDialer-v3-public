@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
@@ -45,6 +47,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Records phone and app calls the user chose to record, using Shizuku" />
         </service>
+
+        <!--
+            MODULE MODE: records the call straight from the call stream (needs the system permission the Ashu Dialer module
+            grants). Only ever started when that permission is present, otherwise the Shizuku recorder above is used.
+        -->
+        <service
+            android:name="com.ashudialer.app.appcalls.recording.PrivilegedRecordingService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- The system tells us about every call state change here, no matter which dialer placed the call. -->
         <receiver

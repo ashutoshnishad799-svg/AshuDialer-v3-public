@@ -194,6 +194,12 @@ android {
         }
     }
 
+    lint {
+        // The manifest asks for a few signature|privileged permissions (module mode). On an ordinary install Android ignores
+        // them; this keeps lint from treating that as a build error.
+        disable += "ProtectedPermissions"
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

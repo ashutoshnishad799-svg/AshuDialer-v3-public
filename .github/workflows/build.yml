@@ -142,7 +142,7 @@ jobs:
           ASHU_RELEASE_KEY_ALIAS: ${{ secrets.ASHU_RELEASE_KEY_ALIAS }}
           ASHU_RELEASE_KEY_PASSWORD: ${{ secrets.ASHU_RELEASE_KEY_PASSWORD }}
         run: |
-          ./gradlew assembleRelease \
+          ./gradlew :app:assembleRelease \
             -PASHU_RELEASE_STORE_FILE="ashuphone-release.keystore" \
             -PASHU_RELEASE_STORE_PASSWORD="$ASHU_RELEASE_STORE_PASSWORD" \
             -PASHU_RELEASE_KEY_ALIAS="$ASHU_RELEASE_KEY_ALIAS" \
@@ -166,12 +166,53 @@ jobs:
           test -s ci-artifacts/AshuPhone-Release-Signed.apk
           echo "APK: $APK"
 
+      # Ashu Contacts (the separate contacts app) is built on its own and NEVER blocks the main app: if it fails for any
+      # reason the phone app is still built and released, and the module simply ships without Contacts.
+      - name: Build Ashu Contacts (optional)
+        continue-on-error: true
+        env:
+          ASHU_RELEASE_STORE_PASSWORD: ${{ secrets.ASHU_RELEASE_STORE_PASSWORD }}
+          ASHU_RELEASE_KEY_ALIAS: ${{ secrets.ASHU_RELEASE_KEY_ALIAS }}
+          ASHU_RELEASE_KEY_PASSWORD: ${{ secrets.ASHU_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ./gradlew :contacts:assembleRelease \
+            -PASHU_RELEASE_STORE_FILE="ashuphone-release.keystore" \
+            -PASHU_RELEASE_STORE_PASSWORD="$ASHU_RELEASE_STORE_PASSWORD" \
+            -PASHU_RELEASE_KEY_ALIAS="$ASHU_RELEASE_KEY_ALIAS" \
+            -PASHU_RELEASE_KEY_PASSWORD="$ASHU_RELEASE_KEY_PASSWORD"
+          CAPK=$(find contacts/build/outputs/apk -type f -name "*.apk" ! -name '*unsigned*' | head -1)
+          if [ -n "$CAPK" ]; then
+            cp "$CAPK" ci-artifacts/AshuContacts-Release-Signed.apk
+            echo "Contacts APK: $CAPK"
+          fi
+
+      # The flashable Magisk / KernelSU / APatch module (system mode: call recording without Shizuku, real voicemail,
+      # privileged permissions, Web UI). It carries the APKs built in THIS run, so they share one signing key.
+      - name: Build Ashu Dialer module (optional)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          CONTACTS=""
+          if [ -f ci-artifacts/AshuContacts-Release-Signed.apk ]; then CONTACTS="ci-artifacts/AshuContacts-Release-Signed.apk"; fi
+          bash module/build_module.sh ci-artifacts/AshuPhone-Release-Signed.apk "$CONTACTS" "v${VERSION}-${GITHUB_RUN_NUMBER}" ci-artifacts/AshuDialer-Module.zip
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AshuPhone-Release-Signed
           path: ci-artifacts/AshuPhone-Release-Signed.apk
           if-no-files-found: error
+
+      - name: Upload module and Contacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: AshuDialer-Module
+          path: |
+            ci-artifacts/AshuDialer-Module.zip
+            ci-artifacts/AshuContacts-Release-Signed.apk
+          if-no-files-found: ignore
 
       - name: Create or update GitHub release
         env:
@@ -197,6 +238,13 @@ jobs:
           # fallback and the Firebase manifest URL resolve to a real file.
           cp ci-artifacts/AshuPhone-Release-Signed.apk "ci-artifacts/AshuPhone-${VERSION}.apk"
           gh release upload "$TAG" "ci-artifacts/AshuPhone-${VERSION}.apk" --clobber
+          # The system-mode module (flash it in Magisk / KernelSU / APatch) and the separate Contacts app.
+          if [ -f ci-artifacts/AshuDialer-Module.zip ]; then
+            gh release upload "$TAG" ci-artifacts/AshuDialer-Module.zip --clobber
+          fi
+          if [ -f ci-artifacts/AshuContacts-Release-Signed.apk ]; then
+            gh release upload "$TAG" ci-artifacts/AshuContacts-Release-Signed.apk --clobber
+          fi
           # Mark it as the latest release even when it was created earlier (idempotent).
           gh release edit "$TAG" --latest || true
 

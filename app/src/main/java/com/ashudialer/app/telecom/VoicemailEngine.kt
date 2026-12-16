@@ -26,6 +26,7 @@ import android.telecom.VideoProfile
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.ashudialer.app.AshuDialerApp
+import com.ashudialer.app.appcalls.PrivilegedAudio
 import com.ashudialer.app.data.VoicemailConfig
 import com.ashudialer.app.data.VoicemailMessage
 import com.ashudialer.app.data.VoicemailRepository
@@ -37,6 +38,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 private const val VM_TAG = "VoicemailEngine"
 
@@ -66,6 +69,21 @@ object VoicemailEngine {
 
     enum class Phase { IDLE, CONNECTING, GREETING, RECORDING }
 
+    /**
+     * How the machine takes a call right now:
+     *  - REAL: module mode. The greeting is played INTO the call (the caller hears it, nothing comes out of your phone) and the
+     *    caller's voice is recorded straight from the call stream. You hear nothing.
+     *  - BASIC: no module. Only possible on the loudspeaker (you hear the caller), and only if you allowed it in Setup.
+     *  - NONE: the machine will not answer (no module and basic mode is off).
+     */
+    enum class AudioMode { REAL, BASIC, NONE }
+
+    fun resolveMode(context: Context, config: VoicemailConfig = VoicemailSettings.get(context).current()): AudioMode = when {
+        PrivilegedAudio.canAnswerForReal(context) -> AudioMode.REAL
+        config.allowSpeakerMode -> AudioMode.BASIC
+        else -> AudioMode.NONE
+    }
+
     /** What the call screen shows while the machine has the call. */
     data class UiState(
         val active: Boolean = false,
@@ -75,7 +93,8 @@ object VoicemailEngine {
         val maxMs: Long = 0L,
         val level: Int = 0,
         val callerName: String = "",
-        val callerNumber: String = ""
+        val callerNumber: String = "",
+        val mode: AudioMode = AudioMode.BASIC
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -112,6 +131,7 @@ object VoicemailEngine {
         val ctx = service.applicationContext
         val config = VoicemailSettings.get(ctx).current()
         if (!config.enabled || !hasMicPermission(ctx)) return
+        if (resolveMode(ctx, config) == AudioMode.NONE) return
         if (call.state != Call.STATE_RINGING) return
         val task = Runnable { onTimerFired(service, call, number, nameProvider) }
         synchronized(lock) {
@@ -229,6 +249,8 @@ object VoicemailEngine {
         val ctx = service.applicationContext
         val config = VoicemailSettings.get(ctx).current()
         if (!config.enabled || !hasMicPermission(ctx)) return
+        val mode = resolveMode(ctx, config)
+        if (mode == AudioMode.NONE) return
         if (anotherCallIsLive(call)) return
         val taken = synchronized(lock) {
             if (session != null || owned.isNotEmpty()) false else owned.add(call)
@@ -242,7 +264,8 @@ object VoicemailEngine {
             phase = Phase.CONNECTING,
             maxMs = config.maxMessageSeconds * 1000L,
             callerName = name,
-            callerNumber = number
+            callerNumber = number,
+            mode = mode
         )
         try {
             call.answer(VideoProfile.STATE_AUDIO_ONLY)
@@ -252,6 +275,8 @@ object VoicemailEngine {
             resetUi()
             return
         }
+        // Module mode: get the greeting ready as a sound file while the call connects.
+        if (mode == AudioMode.REAL) startPrep(ctx, config)
         // If the phone never reports the call as active, let go of it.
         main.postDelayed({
             val stuck = synchronized(lock) { call in owned && session?.call !== call }
@@ -268,8 +293,16 @@ object VoicemailEngine {
         val number = call.details?.handle?.schemeSpecificPart ?: "Unknown"
         val name = runCatching { nameProvider() }.getOrDefault(number)
         val callTime = call.details?.creationTimeMillis?.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val mode = resolveMode(ctx, config)
+        if (mode == AudioMode.NONE) {
+            // Switched off while the call was being picked up: do not leave the caller on an open line.
+            synchronized(lock) { owned.remove(call) }
+            resetUi()
+            main.post { runCatching { call.disconnect() } }
+            return
+        }
         val created: VoicemailSession? = synchronized(lock) {
-            if (session != null) null else VoicemailSession(ctx, call, number, name, callTime, config).also { session = it }
+            if (session != null) null else VoicemailSession(ctx, call, number, name, callTime, config, mode).also { session = it }
         }
         val s = created ?: return
         _state.value = UiState(
@@ -278,10 +311,60 @@ object VoicemailEngine {
             phase = Phase.CONNECTING,
             maxMs = config.maxMessageSeconds * 1000L,
             callerName = name,
-            callerNumber = number
+            callerNumber = number,
+            mode = mode
         )
         VoicemailService.start(ctx)
         s.start()
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // The greeting as a sound file (REAL mode): prepared while the call is being connected
+    // ------------------------------------------------------------------------------------------------------------
+
+    private var prep: GreetingPrep? = null
+
+    private fun startPrep(ctx: Context, config: VoicemailConfig) {
+        val p = GreetingPrep()
+        synchronized(lock) { prep = p }
+        Thread({
+            try {
+                val repo = VoicemailRepository.get(ctx)
+                val library = if (config.greetingMode == VoicemailConfig.GREETING_RECORDED) repo.findGreeting(config.greetingId) else null
+                if (library != null) {
+                    p.file = repo.greetingFileFor(library)
+                } else {
+                    val out = File(ctx.cacheDir, "vm_greeting_tts.wav")
+                    if (VoicemailAudio.synthesizeToFile(ctx, config, out) { false }) {
+                        p.file = out
+                    } else {
+                        p.problem = "No voice could read the greeting. Install Google Speech Services (text-to-speech) or pick one of My greetings."
+                    }
+                }
+            } catch (t: Throwable) {
+                Log.w(VM_TAG, "Preparing the greeting failed", t)
+                p.problem = "The greeting could not be prepared"
+            } finally {
+                p.done.countDown()
+            }
+        }, "AshuVoicemailPrep").start()
+    }
+
+    /** The greeting file being prepared for this call (started now if nothing started it yet). */
+    internal fun takePrep(ctx: Context, config: VoicemailConfig): GreetingPrep {
+        val existing = synchronized(lock) {
+            val current = prep
+            prep = null
+            current
+        }
+        if (existing != null) return existing
+        startPrep(ctx, config)
+        val started = synchronized(lock) {
+            val current = prep
+            prep = null
+            current
+        }
+        return started ?: GreetingPrep().also { it.done.countDown() }
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -444,6 +527,17 @@ object VoicemailEngine {
     }
 }
 
+/** The greeting for one call as a sound file (REAL mode). [done] opens when it is ready or when preparing failed. */
+internal class GreetingPrep {
+    val done = CountDownLatch(1)
+
+    @Volatile
+    var file: File? = null
+
+    @Volatile
+    var problem: String? = null
+}
+
 /** One call being handled by the answering machine. Runs on its own thread. */
 internal class VoicemailSession(
     val ctx: Context,
@@ -451,7 +545,8 @@ internal class VoicemailSession(
     val number: String,
     val name: String,
     val callTimeMillis: Long,
-    val config: VoicemailConfig
+    val config: VoicemailConfig,
+    val mode: VoicemailEngine.AudioMode
 ) {
     @Volatile
     var callEnded = false
@@ -502,8 +597,76 @@ internal class VoicemailSession(
     }
 
     private fun body() {
-        // Loudspeaker on, microphone un-muted, call volume up: the greeting reaches the caller through the phone's own
-        // microphone, and the caller's voice reaches our recording through the loudspeaker.
+        if (mode == VoicemailEngine.AudioMode.REAL) bodyReal() else bodyBasic()
+    }
+
+    /**
+     * MODULE MODE. The call stays on the earpiece at the lowest volume (the person hears nothing). The greeting and the beep
+     * are played INTO the call, and the caller's voice is recorded straight from the call stream.
+     */
+    private fun bodyReal() {
+        val audio = ctx.getSystemService(AudioManager::class.java)
+        if (audio != null) {
+            savedVolume = runCatching { audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL) }.getOrDefault(-1)
+            val lowest = runCatching { audio.getStreamMinVolume(AudioManager.STREAM_VOICE_CALL) }.getOrDefault(1)
+            runCatching { audio.setStreamVolume(AudioManager.STREAM_VOICE_CALL, lowest, 0) }
+        }
+        val muteMic = PrivilegedAudio.switchOn(ctx, PrivilegedAudio.SWITCH_MUTE_MIC, false)
+        Handler(Looper.getMainLooper()).post {
+            val service = PixelInCallService.instance
+            runCatching { service?.setAudioRoute(CallAudioState.ROUTE_WIRED_OR_EARPIECE) }
+            runCatching { service?.requestMuted(muteMic) }
+        }
+
+        VoicemailEngine.setPhase(VoicemailEngine.Phase.GREETING)
+        val prep = VoicemailEngine.takePrep(ctx, config)
+        // Let the audio path of the new call settle, then find a way into the call with a silent probe.
+        if (!pause(900L)) return
+        val route = UplinkAudio.open(ctx) { stopped() }
+        if (stopped()) return
+        if (route == null) {
+            problem = "The module is installed, but this phone did not let the app send sound into the call. " +
+                "Open the module's Diagnostics, or turn on Basic loudspeaker mode in Voicemail > Setup."
+            return
+        }
+        Log.i(VM_TAG, "Sending the greeting into the call: ${route.note}")
+
+        val waitUntil = SystemClock.elapsedRealtime() + 25_000L
+        while (!prep.done.await(100, TimeUnit.MILLISECONDS)) {
+            if (stopped() || SystemClock.elapsedRealtime() > waitUntil) break
+        }
+        if (stopped()) return
+        val greeting = prep.file
+        if (greeting == null) {
+            problem = prep.problem ?: "The greeting could not be prepared"
+        } else {
+            UplinkAudio.play(route, greeting) { stopped() }
+        }
+        if (stopped()) return
+        UplinkAudio.play(route, UplinkAudio.beepFile(ctx)) { stopped() }
+        if (stopped()) return
+
+        VoicemailEngine.setPhase(VoicemailEngine.Phase.RECORDING)
+        val repo = VoicemailRepository.get(ctx)
+        val out = repo.newMessageFile()
+        recordedFile = out
+        val rules = VoiceRecorder.Rules(
+            maxMs = config.maxMessageSeconds * 1000L,
+            giveUpIfNoVoiceMs = 12_000L,
+            endAfterQuietMs = 6_000L,
+            detectBlockedMic = true
+        )
+        val startedAt = SystemClock.elapsedRealtime()
+        recordResult = VoiceRecorder(ctx).record(out, rules, { stopped() }, VoiceRecorder.PRIVILEGED_SOURCES) { level ->
+            VoicemailEngine.onLevel(level, SystemClock.elapsedRealtime() - startedAt)
+        }
+    }
+
+    /**
+     * BASIC MODE (no module): loudspeaker on, microphone un-muted, call volume up. The greeting reaches the caller through the
+     * phone's own microphone, and the caller's voice reaches our recording through the loudspeaker (so the person hears it).
+     */
+    private fun bodyBasic() {
         val audio = ctx.getSystemService(AudioManager::class.java)
         if (audio != null) {
             savedVolume = runCatching { audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL) }.getOrDefault(-1)
@@ -532,8 +695,9 @@ internal class VoicemailSession(
         VoicemailEngine.setPhase(VoicemailEngine.Phase.GREETING)
         val repo = VoicemailRepository.get(ctx)
         var played = false
-        if (config.greetingMode == VoicemailConfig.GREETING_RECORDED && repo.hasRecordedGreeting()) {
-            played = VoicemailAudio.playFile(ctx, repo.greetingFile(), VoicemailAudio.USAGE_IN_CALL) { stopped() }
+        val library = if (config.greetingMode == VoicemailConfig.GREETING_RECORDED) repo.findGreeting(config.greetingId) else null
+        if (library != null) {
+            played = VoicemailAudio.playFile(ctx, repo.greetingFileFor(library), VoicemailAudio.USAGE_IN_CALL) { stopped() }
         }
         if (!played && !stopped()) {
             played = VoicemailAudio.speak(ctx, config, VoicemailAudio.USAGE_IN_CALL) { stopped() }

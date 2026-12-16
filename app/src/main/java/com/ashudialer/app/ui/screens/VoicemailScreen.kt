@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -81,14 +82,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.ashudialer.app.appcalls.PrivilegedAudio
 import com.ashudialer.app.data.Contact
 import com.ashudialer.app.data.VoicemailConfig
+import com.ashudialer.app.data.VoicemailGreeting
 import com.ashudialer.app.data.VoicemailMessage
 import com.ashudialer.app.data.VoicemailNumber
 import com.ashudialer.app.data.VoicemailRepository
@@ -540,6 +544,7 @@ private fun SetupTab(
     withMic: (() -> Unit) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     Column(
         modifier
             .fillMaxSize()
@@ -555,12 +560,15 @@ private fun SetupTab(
             Column(Modifier.weight(1f)) {
                 Text("Answering machine", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 Spacer(Modifier.height(2.dp))
+                val machineMode = remember(config) { VoicemailEngine.resolveMode(context, config) }
                 Text(
-                    if (config.enabled) {
-                        "Picks up a call you do not answer after ${config.answerAfterSeconds} seconds, plays your " +
-                            "greeting and records the caller's message."
-                    } else {
-                        "Off. Calls you do not answer just ring out."
+                    when {
+                        !config.enabled -> "Off. Calls you do not answer just ring out."
+                        machineMode == VoicemailEngine.AudioMode.NONE ->
+                            "On, but it will NOT answer yet: install the Ashu Dialer module, or allow Basic loudspeaker mode below."
+                        else ->
+                            "Picks up a call you do not answer after ${config.answerAfterSeconds} seconds, plays your " +
+                                "greeting and records the caller's message."
                     },
                     fontSize = 13.sp,
                     color = palette.textSecondary
@@ -575,6 +583,9 @@ private fun SetupTab(
                 colors = SwitchDefaults.colors(checkedTrackColor = palette.accent)
             )
         }
+
+        // ---- real (module) or basic (loudspeaker) ----
+        ModeCard(config, settings, palette)
 
         // ---- whose calls ----
         SectionCard("Whose calls?", palette) {
@@ -928,6 +939,89 @@ private fun ContactPickerDialog(
     }
 }
 
+// ---- real (module) or basic (loudspeaker) ----
+
+@Composable
+private fun ModeCard(config: VoicemailConfig, settings: VoicemailSettings, palette: DialerPalette) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    val real = remember(tick) { PrivilegedAudio.canAnswerForReal(context) }
+    val moduleThere = remember(tick) { PrivilegedAudio.hasCaptureAudioOutput(context) }
+    var showDetails by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier.fillMaxWidth().liquidGlass(palette, RoundedCornerShape(22.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(if (real) palette.callGreen.copy(alpha = 0.2f) else palette.accentSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (real) Icons.Filled.CheckCircle else Icons.Filled.Voicemail,
+                    contentDescription = null,
+                    tint = if (real) palette.callGreen else palette.accent,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    when {
+                        real -> "Module mode: real voicemail"
+                        moduleThere -> "Module found, voicemail audio not ready"
+                        else -> "Module not installed"
+                    },
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+                Text(
+                    when {
+                        real -> "The caller hears your greeting straight in the call, and you hear nothing. The caller's voice is recorded cleanly."
+                        moduleThere -> "The module is flashed, but the phone has no call-audio output or the switch is off in the module's Web UI. Open Details."
+                        else -> "Real voicemail needs the Ashu Dialer module (Magisk / KernelSU / APatch). Flash it from the GitHub Releases page, then reboot."
+                    },
+                    fontSize = 12.5.sp,
+                    color = palette.textSecondary
+                )
+            }
+        }
+        if (!real) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Basic loudspeaker mode", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    Text(
+                        "Without the module the app can only answer on the loudspeaker. You will hear the caller and the greeting " +
+                            "may not reach them. Off = the machine does not answer at all.",
+                        fontSize = 12.5.sp,
+                        color = palette.textSecondary
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = config.allowSpeakerMode,
+                    onCheckedChange = { on -> settings.update { it.copy(allowSpeakerMode = on) } },
+                    colors = SwitchDefaults.colors(checkedTrackColor = palette.accent)
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Check again", palette) { tick += 1 }
+            PillButton(if (showDetails) "Hide details" else "Details", palette) { showDetails = !showDetails }
+        }
+        if (showDetails) {
+            Text(
+                PrivilegedAudio.describe(context),
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                color = palette.textSecondary
+            )
+        }
+    }
+}
+
 // ---- the greeting ----
 
 @Composable
@@ -941,18 +1035,36 @@ private fun GreetingCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val play by VoicemailPlayer.state.collectAsState()
+    val greetings by repo.greetings.collectAsState()
 
     var previewing by remember { mutableStateOf(false) }
     val previewStop = remember { AtomicBoolean(false) }
     var recording by remember { mutableStateOf(false) }
     var recSeconds by remember { mutableIntStateOf(0) }
     val recordStop = remember { AtomicBoolean(false) }
-    var greetingVersion by remember { mutableIntStateOf(0) }
     var showVoices by remember { mutableStateOf(false) }
-    val hasRecording = remember(greetingVersion) { repo.hasRecordedGreeting() }
+    var renaming by remember { mutableStateOf<VoicemailGreeting?>(null) }
     // What is typed lives here and is saved a moment after the last key. (It is NOT re-read from the settings on every
     // key: the settings trim the text, which would eat a space the person has just typed.)
     var draft by remember { mutableStateOf(config.greetingText) }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val added = withContext(Dispatchers.IO) { repo.importGreeting(uri) }
+                if (added != null) {
+                    settings.update { it.copy(greetingMode = VoicemailConfig.GREETING_RECORDED, greetingId = added.id) }
+                    Toast.makeText(context, "Added \"${added.name}\"", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(
+                        context,
+                        "That file could not be used. Pick a short audio file (mp3, m4a, wav, ogg) of up to 2 minutes.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -1003,20 +1115,22 @@ private fun GreetingCard(
         recordStop.set(false)
         recording = true
         scope.launch {
-            val tmp = File(repo.greetingFile().parentFile, "my_greeting_tmp.wav")
+            val tmp = File(context.cacheDir, "my_greeting_tmp.wav")
             val result = withContext(Dispatchers.IO) {
                 VoiceRecorder(context).record(tmp, VoiceRecorder.Rules(maxMs = 30_000L), { recordStop.get() })
             }
             recording = false
             if (result.ok && result.durationMs >= 1_000L && result.peak >= 300) {
-                withContext(Dispatchers.IO) {
+                val added = withContext(Dispatchers.IO) {
                     VoiceRecorder.normalize(tmp)
-                    runCatching { tmp.copyTo(repo.greetingFile(), overwrite = true) }
-                    runCatching { tmp.delete() }
+                    repo.addGreetingFromFile("My greeting ${repo.greetings.value.size + 1}", tmp)
                 }
-                settings.update { it.copy(greetingMode = VoicemailConfig.GREETING_RECORDED) }
-                greetingVersion += 1
-                Toast.makeText(context, "Your greeting is saved", Toast.LENGTH_SHORT).show()
+                if (added != null) {
+                    settings.update { it.copy(greetingMode = VoicemailConfig.GREETING_RECORDED, greetingId = added.id) }
+                    Toast.makeText(context, "Your greeting is saved", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "The greeting could not be saved", Toast.LENGTH_SHORT).show()
+                }
             } else {
                 withContext(Dispatchers.IO) { runCatching { tmp.delete() } }
                 Toast.makeText(
@@ -1034,7 +1148,7 @@ private fun GreetingCard(
             config.greetingMode == VoicemailConfig.GREETING_VOICE, palette
         ) { settings.update { it.copy(greetingMode = VoicemailConfig.GREETING_VOICE) } }
         OptionRow(
-            "My own recording", "Your own voice, recorded here",
+            "My own voice", "Your recordings and any audio file you add (a custom voice)",
             config.greetingMode == VoicemailConfig.GREETING_RECORDED, palette
         ) { settings.update { it.copy(greetingMode = VoicemailConfig.GREETING_RECORDED) } }
 
@@ -1087,49 +1201,71 @@ private fun GreetingCard(
                 }
             }
         } else {
-            if (hasRecording) {
-                val playingGreeting = play.playingKey == "greeting"
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(
-                        Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(palette.accent)
-                            .bounceClick {
-                                if (playingGreeting) {
-                                    VoicemailPlayer.stop()
-                                } else if (!VoicemailPlayer.play("greeting", repo.greetingFile())) {
-                                    Toast.makeText(context, "The greeting could not be played", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            if (playingGreeting) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (playingGreeting) "Pause" else "Play your greeting",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    Text(
-                        "Your greeting",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.textPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    PillButton("Delete", palette) {
-                        VoicemailPlayer.stop()
-                        repo.deleteRecordedGreeting()
-                        greetingVersion += 1
-                    }
-                }
-            } else {
+            Text("My greetings", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+            if (greetings.isEmpty()) {
                 Text(
-                    "You have not recorded a greeting yet. Until you do, the voice reads your message instead.",
+                    "Nothing here yet. Record your own voice, or add an audio file (for example a custom voice). " +
+                        "Until you pick one, a voice reads your message instead.",
                     fontSize = 12.5.sp,
                     color = palette.textSecondary
                 )
+            }
+            greetings.forEach { g ->
+                val key = "greeting-${g.id}"
+                val playingThis = play.playingKey == key
+                val selected = config.greetingId == g.id
+                val shape = RoundedCornerShape(16.dp)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(if (selected) palette.accentSoft else palette.searchBackground)
+                        .border(1.5.dp, if (selected) palette.accent else Color.Transparent, shape)
+                        .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                        contentDescription = if (selected) "Selected" else "Select",
+                        tint = if (selected) palette.accent else palette.textSecondary,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .bounceClick { settings.update { it.copy(greetingId = g.id, greetingMode = VoicemailConfig.GREETING_RECORDED) } }
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .bounceClick { settings.update { it.copy(greetingId = g.id, greetingMode = VoicemailConfig.GREETING_RECORDED) } }
+                            .padding(vertical = 6.dp)
+                    ) {
+                        Text(g.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(VoicemailNotifications.formatLength(g.durationMs), fontSize = 12.sp, color = palette.textSecondary)
+                    }
+                    IconButton(onClick = {
+                        if (playingThis) {
+                            VoicemailPlayer.stop()
+                        } else if (!VoicemailPlayer.play(key, repo.greetingFileFor(g))) {
+                            Toast.makeText(context, "This greeting could not be played", Toast.LENGTH_SHORT).show()
+                        }
+                    }) {
+                        Icon(
+                            if (playingThis) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (playingThis) "Pause" else "Play",
+                            tint = palette.accent
+                        )
+                    }
+                    IconButton(onClick = { renaming = g }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Rename", tint = palette.textSecondary)
+                    }
+                    IconButton(onClick = {
+                        if (playingThis) VoicemailPlayer.stop()
+                        repo.deleteGreeting(g.id)
+                        if (config.greetingId == g.id) settings.update { it.copy(greetingId = "") }
+                    }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = palette.danger)
+                    }
+                }
             }
 
             if (recording) {
@@ -1154,17 +1290,30 @@ private fun GreetingCard(
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Mic, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                    PillButton(if (hasRecording) "Record again" else "Record my greeting", palette, filled = true) {
-                        withMic { startRecording() }
-                    }
+                    PillButton("Record my voice", palette, filled = true) { withMic { startRecording() } }
+                    PillButton("Add audio file", palette) { importLauncher.launch(arrayOf("audio/*")) }
                 }
                 Text(
-                    "Speak clearly, up to 30 seconds. Say something like: \"Hi, this is ... I can't take your call right now. Please leave a message.\"",
+                    "Record up to 30 seconds, or add any short audio file (mp3, m4a, wav, ogg) - for example a custom voice. " +
+                        "You can keep as many as you like and switch between them.",
                     fontSize = 12.5.sp,
                     color = palette.textSecondary
                 )
             }
         }
+    }
+
+    val toRename = renaming
+    if (toRename != null) {
+        RenameGreetingDialog(
+            palette = palette,
+            initial = toRename.name,
+            onSave = { name ->
+                repo.renameGreeting(toRename.id, name)
+                renaming = null
+            },
+            onDismiss = { renaming = null }
+        )
     }
 
     if (showVoices) {
@@ -1188,6 +1337,52 @@ private fun GreetingCard(
             }
         )
     }
+}
+
+@Composable
+private fun RenameGreetingDialog(palette: DialerPalette, initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.solidBackground,
+        titleContentColor = palette.textPrimary,
+        textContentColor = palette.textSecondary,
+        title = { Text("Rename greeting") },
+        text = {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.searchBackground)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it.take(60) },
+                    singleLine = true,
+                    textStyle = TextStyle(color = palette.textPrimary, fontSize = 15.sp),
+                    cursorBrush = SolidColor(palette.accent),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Text(
+                "Save",
+                fontWeight = FontWeight.Bold,
+                color = palette.accent,
+                modifier = Modifier.bounceClick { onSave(text) }.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        },
+        dismissButton = {
+            Text(
+                "Cancel",
+                fontWeight = FontWeight.Bold,
+                color = palette.textSecondary,
+                modifier = Modifier.bounceClick(onClick = onDismiss).padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
+    )
 }
 
 @Composable

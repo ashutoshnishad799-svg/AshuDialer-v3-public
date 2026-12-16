@@ -458,7 +458,8 @@ fun RecordingsScreen(
                         palette = palette,
                         featureOn = featureOn,
                         ready = recorderReady,
-                        recordingNow = RecordingForegroundService.isRecordingNow,
+                        recordingNow = RecordingForegroundService.isRecordingNow ||
+                            com.ashudialer.app.appcalls.recording.PrivilegedRecordingService.isRecordingNow,
                         count = allItems.size,
                         totalBytes = totalBytes,
                         cloudCount = cloudCount,

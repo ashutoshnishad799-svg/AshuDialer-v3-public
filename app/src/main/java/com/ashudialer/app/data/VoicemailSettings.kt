@@ -43,7 +43,14 @@ data class VoicemailConfig(
     val voiceGender: String = VoicemailConfig.VOICE_FEMALE,
     val voiceName: String = "",
     val greetingText: String = VoicemailConfig.DEFAULT_GREETING,
-    val maxMessageSeconds: Int = 60
+    val maxMessageSeconds: Int = 60,
+    /** The greeting picked from "My greetings" (an imported or recorded voice). Used when [greetingMode] is [GREETING_RECORDED]. */
+    val greetingId: String = "",
+    /**
+     * Basic loudspeaker mode: without the Ashu Dialer module the app cannot talk INTO a call, so the only way is to answer on
+     * the loudspeaker (the caller's voice is then audible). Off by default.
+     */
+    val allowSpeakerMode: Boolean = false
 ) {
     /**
      * True if the answering machine should take a call from [number]. [isSavedContact] says whether that number is
@@ -101,6 +108,8 @@ class VoicemailSettings private constructor(context: Context) {
                 .putString(K_VOICE_NAME, next.voiceName)
                 .putString(K_TEXT, next.greetingText)
                 .putInt(K_MAX_SECONDS, next.maxMessageSeconds)
+                .putString(K_GREETING_ID, next.greetingId)
+                .putBoolean(K_SPEAKER_MODE, next.allowSpeakerMode)
                 .apply()
             _config.value = next
         }
@@ -135,7 +144,9 @@ class VoicemailSettings private constructor(context: Context) {
                 voiceGender = prefs.getString(K_GENDER, d.voiceGender) ?: d.voiceGender,
                 voiceName = prefs.getString(K_VOICE_NAME, d.voiceName) ?: d.voiceName,
                 greetingText = prefs.getString(K_TEXT, d.greetingText) ?: d.greetingText,
-                maxMessageSeconds = prefs.getInt(K_MAX_SECONDS, d.maxMessageSeconds)
+                maxMessageSeconds = prefs.getInt(K_MAX_SECONDS, d.maxMessageSeconds),
+                greetingId = prefs.getString(K_GREETING_ID, d.greetingId) ?: d.greetingId,
+                allowSpeakerMode = prefs.getBoolean(K_SPEAKER_MODE, d.allowSpeakerMode)
             )
         )
     }
@@ -203,6 +214,8 @@ class VoicemailSettings private constructor(context: Context) {
         private const val K_VOICE_NAME = "voice_name"
         private const val K_TEXT = "greeting_text"
         private const val K_MAX_SECONDS = "max_message_seconds"
+        private const val K_GREETING_ID = "greeting_id"
+        private const val K_SPEAKER_MODE = "allow_speaker_mode"
 
         @Volatile
         private var instance: VoicemailSettings? = null

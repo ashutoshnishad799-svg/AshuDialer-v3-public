@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.ContactsContract
 import android.telephony.TelephonyManager
 import com.ashudialer.app.appcalls.AppCallsLogger
+import com.ashudialer.app.appcalls.PrivilegedAudio
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -277,6 +278,22 @@ class CallRecordingCoordinator private constructor(context: Context) {
     }
 
     private fun sendServiceCommand(action: String, session: RecordingSession? = null, suppress: Boolean = false) {
+        // Module mode (the Ashu Dialer module made this a privileged system app): phone calls are recorded straight from the
+        // call stream inside this app. No Shizuku, nothing to prepare while the call rings.
+        if (PrivilegedAudio.canRecordCalls(appContext)) {
+            when (action) {
+                RecordingForegroundService.ACTION_START_RECORDING, RecordingForegroundService.ACTION_MANUAL_START -> {
+                    if (session != null && !session.isAppCall && PrivilegedRecordingService.start(appContext, session)) return
+                }
+                RecordingForegroundService.ACTION_STOP_RECORDING -> {
+                    if (PrivilegedRecordingService.isRunning) {
+                        PrivilegedRecordingService.stop(appContext)
+                        return
+                    }
+                }
+                RecordingForegroundService.ACTION_STANDBY -> if (session?.isAppCall != true) return
+            }
+        }
         val intent = Intent(appContext, RecordingForegroundService::class.java).apply {
             this.action = action
             if (session != null) putExtra(RecordingSession.EXTRA_SESSION, session)

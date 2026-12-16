@@ -17,7 +17,9 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
+import com.ashudialer.app.appcalls.PrivilegedAudio
 import com.ashudialer.app.appcalls.recording.CallDirection
+import com.ashudialer.app.appcalls.recording.PrivilegedRecordingService
 import com.ashudialer.app.appcalls.recording.RecordingForegroundService
 import com.ashudialer.app.appcalls.recording.RecordingLibrary
 import com.ashudialer.app.appcalls.recording.RecordingPrefs
@@ -57,10 +59,12 @@ class CallRecorder(private val context: Context) {
 
     /** True while the service is actually capturing audio (not merely waiting in standby). */
     val isRecording: Boolean
-        get() = RecordingForegroundService.isRecordingNow
+        get() = RecordingForegroundService.isRecordingNow || PrivilegedRecordingService.isRecordingNow
 
     fun currentMode(): RecordingMode? {
         if (!isRecording) return null
+        // Module mode records both voices straight from the call stream.
+        if (PrivilegedRecordingService.isRecordingNow) return RecordingMode.VOICE_CALL
         return when (prefs.audioSource.cliKey) {
             "voice-call" -> RecordingMode.VOICE_CALL
             "voice-call-uplink", "voice-call-downlink" -> RecordingMode.VOICE_UPLINK_DOWNLINK
@@ -89,6 +93,16 @@ class CallRecorder(private val context: Context) {
             direction = CallDirection.OUTGOING,
             contactName = callerLabel.takeIf { name -> name.any(Char::isLetter) }
         )
+        // Module mode: record from the call stream inside this app (no Shizuku needed).
+        if (PrivilegedAudio.canRecordCalls(context) && PrivilegedRecordingService.start(context, session)) {
+            startedAt = SystemClock.elapsedRealtime()
+            val privDeadline = SystemClock.elapsedRealtime() + START_WAIT_MS
+            while (!isRecording && SystemClock.elapsedRealtime() < privDeadline) {
+                if (!PrivilegedRecordingService.isRunning && SystemClock.elapsedRealtime() - startedAt > 1500L) break
+                Thread.sleep(POLL_MS)
+            }
+            return if (isRecording) RecordingMode.VOICE_CALL else RecordingMode.FAILED
+        }
         val intent = Intent(context, RecordingForegroundService::class.java).apply {
             action = RecordingForegroundService.ACTION_MANUAL_START
             putExtra(RecordingSession.EXTRA_SESSION, session)
@@ -128,7 +142,11 @@ class CallRecorder(private val context: Context) {
     }
 
     fun elapsedSeconds(): Int {
-        val since = RecordingForegroundService.startedAtElapsedMs
+        val since = if (PrivilegedRecordingService.isRecordingNow) {
+            PrivilegedRecordingService.startedAtElapsedMs
+        } else {
+            RecordingForegroundService.startedAtElapsedMs
+        }
         if (!isRecording || since <= 0L) return 0
         return ((SystemClock.elapsedRealtime() - since) / 1000L).toInt().coerceAtLeast(0)
     }
@@ -145,6 +163,7 @@ class CallRecorder(private val context: Context) {
      * source compatibility with existing callers).
      */
     fun stop(): RecordingResult? {
+        if (PrivilegedRecordingService.isRunning) PrivilegedRecordingService.stop(context)
         try {
             context.startService(
                 Intent(context, RecordingForegroundService::class.java)
