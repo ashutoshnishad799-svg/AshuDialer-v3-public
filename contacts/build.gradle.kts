@@ -26,7 +26,9 @@ android {
             val keyAliasProp = project.findProperty("ASHU_RELEASE_KEY_ALIAS") as String?
             val keyPass = project.findProperty("ASHU_RELEASE_KEY_PASSWORD") as String?
             if (ksFile != null && ksPass != null && keyAliasProp != null && keyPass != null) {
-                storeFile = file(ksFile)
+                // The GitHub build restores the keystore into app/ (the path is relative to that module), so look there too.
+                val local = file(ksFile)
+                storeFile = if (local.exists()) local else rootProject.file("app/$ksFile")
                 storePassword = ksPass
                 keyAlias = keyAliasProp
                 keyPassword = keyPass
@@ -38,7 +40,7 @@ android {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = if (signingConfigs.getByName("release").storeFile != null) {
+            signingConfig = if (signingConfigs.getByName("release").storeFile?.exists() == true) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")

@@ -1,19 +1,55 @@
 #!/system/bin/sh
-# Applies everything that cannot be done by files alone: runtime permissions, app-ops, battery exemption and the default
-# phone role. Runs at every boot (service.sh), from the Magisk Action button and from the Web UI.
+# Applies everything that cannot be done by files alone: keeps the apps runnable, runtime permissions, app-ops, battery
+# exemption and the default phone role. Runs at every boot (service.sh), from the Magisk Action button and from the Web UI.
 MODDIR="${0%/*}"
 PKG="com.ashudialer.app"
 PKG_C="com.ashudialer.contacts"
+APK_D="$MODDIR/system/priv-app/AshuDialer/AshuDialer.apk"
+APK_C="$MODDIR/system/app/AshuContacts/AshuContacts.apk"
 
 echo "[*] Ashu Dialer - System Mode"
 
-DP="$(pm path "$PKG" 2>/dev/null | head -n 1)"
-CP="$(pm path "$PKG_C" 2>/dev/null | head -n 1)"
+# The module's system copy only exists through a mount. A root manager that "hides" itself from an app (KernelSU / APatch
+# "Umount modules", Magisk DenyList) removes that mount for the app, and then the app cannot even open its own APK: it
+# crashes at start and shows a plain Android icon. The cure: ALSO install the very same APK as an ordinary update of the
+# system app. The update lives in /data (always visible), keeps the system app's privileges, and keeps the app's data.
+ensure_data_copy() {
+  pkg="$1"; apk="$2"
+  [ -f "$apk" ] || return 0
+  cur="$(pm path "$pkg" 2>/dev/null | head -n 1)"
+  [ -z "$cur" ] && return 0
+  case "$cur" in
+    package:/data/*)
+      echo "[+] $pkg runs from /data (works even when modules are hidden from apps)"
+      return 0
+      ;;
+  esac
+  echo "[*] Installing $pkg as an update so every app can open it..."
+  size="$(wc -c < "$apk")"
+  if pm install -r -d -S "$size" < "$apk" >/data/local/tmp/ashu_install.log 2>&1; then
+    echo "[+] $pkg installed from /data"
+  else
+    cp "$apk" /data/local/tmp/ashu_update.apk 2>/dev/null && chmod 644 /data/local/tmp/ashu_update.apk
+    if pm install -r -d /data/local/tmp/ashu_update.apk >>/data/local/tmp/ashu_install.log 2>&1; then
+      echo "[+] $pkg installed from /data"
+    else
+      echo "[!] Could not install $pkg as an update: $(tail -n 1 /data/local/tmp/ashu_install.log)"
+      echo "    Turn OFF 'Umount modules' for Ashu Dialer in KernelSU / APatch (or remove it from the Magisk DenyList)."
+    fi
+    rm -f /data/local/tmp/ashu_update.apk
+  fi
+}
 
+DP="$(pm path "$PKG" 2>/dev/null | head -n 1)"
 if [ -z "$DP" ]; then
   echo "[!] Ashu Dialer is not installed yet. Reboot once after flashing the module."
   exit 0
 fi
+
+ensure_data_copy "$PKG" "$APK_D"
+ensure_data_copy "$PKG_C" "$APK_C"
+DP="$(pm path "$PKG" 2>/dev/null | head -n 1)"
+CP="$(pm path "$PKG_C" 2>/dev/null | head -n 1)"
 
 pm enable "$PKG" >/dev/null 2>&1 || true
 cmd package install-existing --user 0 "$PKG" >/dev/null 2>&1 || true

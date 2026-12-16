@@ -49,7 +49,7 @@ dumpsys package com.ashudialer.app 2>/dev/null | grep -E "android\.permission\.(
 echo "flags=$(dumpsys package com.ashudialer.app 2>/dev/null | grep -E 'pkgFlags=|privateFlags=' | tr '\n' ' ')"
 echo "role_dialer=$(cmd role get-role-holders --user 0 android.app.role.DIALER 2>/dev/null | tr -d '\n')"
 echo "privapp_mode=$(getprop ro.control_privapp_permissions)"
-echo "tx_count=$(dumpsys media.audio_policy 2>/dev/null | grep -i -c 'telephony.tx\|TELEPHONY_TX')"
+echo "tx_count=$(dumpsys media.audio_policy 2>/dev/null | grep -i -c -E 'Telephony Tx|TELEPHONY_TX')"
 echo "android=$(getprop ro.build.version.release)"
 echo "sdk=$(getprop ro.build.version.sdk)"
 echo "device=$(getprop ro.product.model)"
@@ -90,6 +90,9 @@ echo "modver=$(grep '^version=' /data/adb/modules/ashu_dialer_module/module.prop
     var routing = kv.perm_MODIFY_AUDIO_ROUTING === 'true' || kv.perm_CALL_AUDIO_INTERCEPTION === 'true';
     var mic = kv.perm_RECORD_AUDIO === 'true';
     var systemApp = /\bSYSTEM\b/.test(flags) || /PRIVILEGED/.test(flags) || /^package:\/(system|product|system_ext)\//.test(dialerPath);
+    // The app must run from /data (an update of the system app). From the module's mount only, an app that is hidden from
+    // root managers cannot open its APK: it crashes at start and shows a plain Android icon.
+    var fromData = /^package:\/data\//.test(dialerPath);
     var tx = parseInt(kv.tx_count || '0', 10) > 0;
     var isDefault = (kv.role_dialer || '').indexOf(PKG) >= 0;
     var contacts = (kv.contacts_path || '').indexOf('package:') === 0;
@@ -100,6 +103,10 @@ echo "modver=$(grep '^version=' /data/adb/modules/ashu_dialer_module/module.prop
       level = 'bad';
       title = 'Ashu Dialer not found';
       text = 'Install the Ashu Dialer app, or reboot once after flashing this module.';
+    } else if (cap && !fromData) {
+      level = 'warn';
+      title = 'Needs a repair';
+      text = 'Ashu Dialer must also be installed as an update so it can start. Press "Apply & repair" below.';
     } else if (cap && mic) {
       level = 'ok';
       title = 'System mode is active';
@@ -119,6 +126,7 @@ echo "modver=$(grep '^version=' /data/adb/modules/ashu_dialer_module/module.prop
     var checks = [
       { ok: installed ? 'ok' : 'bad', title: 'Ashu Dialer installed', detail: dialerPath.replace('package:', '') || 'not found' },
       { ok: systemApp ? 'ok' : 'bad', title: 'Running as a privileged system app', detail: systemApp ? 'yes' : 'no - reboot, or check the mount module' },
+      { ok: fromData ? 'ok' : 'warn', title: 'App starts from /data (safe)', detail: fromData ? 'yes' : 'no - press Apply & repair' },
       { ok: cap ? 'ok' : 'bad', title: 'Record the real call (CAPTURE_AUDIO_OUTPUT)', detail: cap ? 'granted' : 'not granted' },
       { ok: routing ? 'ok' : 'bad', title: 'Play sound into a call (audio routing)', detail: routing ? 'granted' : 'not granted' },
       { ok: tx ? 'ok' : 'warn', title: "The phone's call-transmit output (Telephony TX)", detail: tx ? 'found' : 'not found - real voicemail may fall back to Basic mode' },
@@ -137,10 +145,10 @@ echo "modver=$(grep '^version=' /data/adb/modules/ashu_dialer_module/module.prop
       return {
         errno: 0, err: '',
         out: [
-          'dialer_path=package:/system/priv-app/AshuDialer/AshuDialer.apk',
+          'dialer_path=package:/data/app/~~x/com.ashudialer.app-1/base.apk',
           'contacts_path=package:/system/app/AshuContacts/AshuContacts.apk',
           'perm_CAPTURE_AUDIO_OUTPUT=true', 'perm_MODIFY_AUDIO_ROUTING=true', 'perm_CALL_AUDIO_INTERCEPTION=true', 'perm_RECORD_AUDIO=true',
-          'flags=pkgFlags=[ SYSTEM HAS_CODE ] privateFlags=[ PRIVILEGED ]',
+          'flags=pkgFlags=[ SYSTEM HAS_CODE UPDATED_SYSTEM_APP ] privateFlags=[ PRIVILEGED ]',
           'role_dialer=com.ashudialer.app', 'privapp_mode=log', 'tx_count=2', 'android=15', 'sdk=35', 'device=Preview phone', 'modver=v1.0',
           'sw_ashu_module_enabled=', 'sw_ashu_module_recording=', 'sw_ashu_module_voicemail=', 'sw_ashu_module_vm_mute_mic=0', 'sw_ashu_module_set_default='
         ].join('\n')
@@ -294,7 +302,7 @@ echo "modver=$(grep '^version=' /data/adb/modules/ashu_dialer_module/module.prop
       'echo "privapp=$(getprop ro.control_privapp_permissions)"',
       'dumpsys package ' + PKG + ' 2>/dev/null | grep -E "CAPTURE_AUDIO_OUTPUT|MODIFY_AUDIO_ROUTING|CALL_AUDIO_INTERCEPTION|RECORD_AUDIO|pkgFlags|privateFlags" | head -n 12',
       'echo "== audio policy (telephony) =="',
-      "dumpsys media.audio_policy 2>/dev/null | grep -i 'telephony' | head -n 12",
+      "dumpsys media.audio_policy 2>/dev/null | grep -i -E 'telephony' | head -n 12",
       'echo "== app log =="',
       'logcat -d -t 1500 2>/dev/null | grep -E "VoicemailEngine|UplinkAudio|VoicemailAudio|VoiceRecorder|VoicemailService|AppCalls:PrivRecording|PixelInCallService" | tail -n 120'
     ].join('\n');

@@ -20,6 +20,16 @@ GitHub Actions builds it with every app build: open the repository's **Releases*
 3. Reboot. Open the module's Web UI (or press Action in Magisk) and check that everything is green.
 4. In Ashu Dialer: Voicemail > Setup shows "Module mode: real voicemail".
 
+## If the app crashes or shows a plain Android icon
+That means the app could not open its APK: root managers (KernelSU / APatch "Umount modules", Magisk DenyList) remove module
+mounts for apps they hide from. The module fixes this by itself at boot - it installs the same APK as an ordinary update of the
+system app (it runs from /data, keeps the system privileges and keeps your data). Press **Apply & repair** in the Web UI to do
+it right now.
+
+## Call recording
+In module mode call recording is switched on the first time the app starts (and set to record every call, once). After that
+the app's own settings win. Recordings land in the normal Recordings screen.
+
 ## Safety
 * The module sets `ro.control_privapp_permissions=log`, so a permission missing from the allowlist can never stop the phone
   from booting.

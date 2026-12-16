@@ -14,6 +14,9 @@
   delete, play.
 - **Ashu Contacts:** a separate contacts app (`:contacts`, package `com.ashudialer.contacts`): list, search, favourites, contact page,
   add / edit / delete, share, handles "add to contacts" intents.
+- Fix: the module also installs the app as an update, so it starts even when a root manager hides module mounts from apps.
+- Fix: the Contacts app now signs with the same key as the dialer (its APK was missing from the module before).
+- Call recording is turned on (and set to record every call) the first time the app runs in module mode.
 - CI: the app is built on its own (`:app:assembleRelease`); Contacts and the module are optional steps that can never block a release.
 
 ## Unreleased - full-screen dialer, floating bottom buttons, built-in answering machine

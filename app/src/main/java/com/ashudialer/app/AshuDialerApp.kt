@@ -162,6 +162,20 @@ class AshuDialerApp : Application() {
         CallNotificationHelper.createChannels(this)
         // Answering machine ("New voicemail" alerts + the quiet "taking a message" notice)
         com.ashudialer.app.telecom.VoicemailNotifications.ensureChannels(this)
+        // Module mode: the first time the module's system permission is seen, call recording is switched ON and set to record
+        // every call, so it works straight away (like the AxionOS dialer). Only once - after that the person's own choices win.
+        runCatching {
+            if (com.ashudialer.app.appcalls.PrivilegedAudio.canRecordCalls(this)) {
+                val applied = getSharedPreferences("ashu_module_defaults", MODE_PRIVATE)
+                if (!applied.getBoolean("recording_defaults_applied", false)) {
+                    val recording = com.ashudialer.app.appcalls.recording.RecordingPrefs(this)
+                    recording.callRecordingEnabled = true
+                    recording.autoRecordIncoming = true
+                    recording.autoRecordOutgoing = true
+                    applied.edit().putBoolean("recording_defaults_applied", true).apply()
+                }
+            }
+        }
 
         // Fires the silent anonymous sign-in (see AuthRepository.
         // ensureSignedIn's doc comment) once per process start, so every

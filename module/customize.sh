@@ -77,5 +77,8 @@ for s in post-fs-data.sh service.sh uninstall.sh action.sh ashu_fix.sh verify.sh
   [ -f "$MODPATH/$s" ] && set_perm "$MODPATH/$s" 0 0 0755
 done
 
+ui_print "- On the first boot the module also installs the app as an ordinary update (so it always starts, even if your"
+ui_print "  root manager hides modules from apps). If Ashu Dialer ever crashes or shows a plain Android icon: open the"
+ui_print "  Web UI and press 'Apply & repair', or turn OFF 'Umount modules' for it."
 ui_print "- Done. REBOOT now."
 ui_print "- After the reboot: open the module's Web UI (KernelSU / MMRL / WebUI X) or tap Action (Magisk)."
