@@ -53,6 +53,13 @@ class ScrcpyAudioMuxer(
     /** Number of audio frames written so far (config packets excluded). */
     val framesWritten: Long get() = mediaFramesSeen
 
+    /** Size of the most recently written audio frame. */
+    var lastFrameBytes: Int = 0
+        private set
+
+    /** Number of frames containing non-silent encoded audio. */
+    val soundFramesCaptured: Long get() = soundFramesSeen
+
     /**
      * True when enough audio has been written to judge AND essentially none of it contained sound.
      * "Enough" is 150 frames (about 3 seconds); "essentially none" is under 1% of frames above the
@@ -87,6 +94,7 @@ class ScrcpyAudioMuxer(
         }
 
         mediaFramesSeen++
+        lastFrameBytes = packet.data.size
         if (packet.data.size > SILENT_FRAME_MAX_BYTES) soundFramesSeen++
 
         val nowNanos = System.nanoTime()
@@ -137,6 +145,7 @@ class ScrcpyAudioMuxer(
         totalIgnoredGapNanos = 0L
         mediaFramesSeen = 0L
         soundFramesSeen = 0L
+        lastFrameBytes = 0
         AppCallsLogger.d(TAG, "Muxer closed")
     }
 

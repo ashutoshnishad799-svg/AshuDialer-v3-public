@@ -69,6 +69,14 @@ class AppCallRecordingEngine(private val context: Context) {
     val framesCaptured: Long
         get() = scrcpyAudioMuxer?.framesWritten ?: 0L
 
+    /** Size of the most recently captured audio frame. */
+    val lastFrameBytes: Int
+        get() = scrcpyAudioMuxer?.lastFrameBytes ?: 0
+
+    /** Number of captured frames containing non-silent encoded audio. */
+    val soundFramesCaptured: Long
+        get() = scrcpyAudioMuxer?.soundFramesCaptured ?: 0L
+
     /** True while the pipe reader coroutine is genuinely running (used by the foreground service). */
     val isReading: Boolean
         get() = audioPipeReadJob?.isActive == true
