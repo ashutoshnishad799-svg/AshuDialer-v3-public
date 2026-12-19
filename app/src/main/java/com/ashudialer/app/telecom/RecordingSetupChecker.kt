@@ -19,7 +19,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import com.ashudialer.app.appcalls.AppCallNotificationListenerService
-import com.ashudialer.app.appcalls.PrivilegedAudio
 import com.ashudialer.app.appcalls.ShizukuConnectionManager
 import com.ashudialer.app.appcalls.recording.RecordingPrefs
 
@@ -78,7 +77,7 @@ enum class SetupStep(val title: String, val why: String, val required: Boolean) 
 }
 
 /** Whether each [SetupStep] is currently satisfied. */
-data class SetupStatus(val done: Map<SetupStep, Boolean>, val moduleMode: Boolean = false) {
+data class SetupStatus(val done: Map<SetupStep, Boolean>) {
     fun isDone(step: SetupStep) = done[step] == true
 
     /** Every required step that applies to this device is done -> recording can work. */
@@ -97,20 +96,9 @@ object RecordingSetupChecker {
 
     private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
 
-    /** Every package name the Shizuku manager app is known to ship under (Play Store / GitHub build, older builds). */
-    private val SHIZUKU_PACKAGES = listOf(SHIZUKU_PACKAGE, "moe.shizuku.manager")
-
     fun isShizukuInstalled(context: Context): Boolean =
         ShizukuConnectionManager.getPackageName(context) != null ||
-            SHIZUKU_PACKAGES.any { pkg -> runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess } ||
-            // If Shizuku (or Sui) is answering, it is obviously there - even if the phone hides the app from us.
-            isShizukuRunning()
-
-    /**
-     * "Module mode": the Ashu Dialer module made this app a system app that may capture call audio by itself. Recording
-     * then needs no Shizuku at all, so the Shizuku steps must not be shown as missing.
-     */
-    fun isModuleRecording(context: Context): Boolean = PrivilegedAudio.canRecordCalls(context)
+            runCatching { context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0) }.isSuccess
 
     fun isShizukuRunning(): Boolean = ShizukuConnectionManager.isAvailable()
 
@@ -135,25 +123,20 @@ object RecordingSetupChecker {
         return flat.split(':').any { ComponentName.unflattenFromString(it) == mine }
     }
 
-    fun check(context: Context): SetupStatus {
-        val module = isModuleRecording(context)
-        val running = isShizukuRunning()
-        return SetupStatus(
-            mapOf(
-                SetupStep.SHIZUKU_INSTALLED to (module || isShizukuInstalled(context)),
-                SetupStep.SHIZUKU_RUNNING to (module || running),
-                SetupStep.SHIZUKU_PERMISSION to (module || (running && hasShizukuPermission(context))),
-                SetupStep.NOTIFICATIONS to hasNotifications(context),
-                SetupStep.PHONE_STATE to granted(context, Manifest.permission.READ_PHONE_STATE),
-                SetupStep.CONTACTS to granted(context, Manifest.permission.READ_CONTACTS),
-                SetupStep.CALL_LOG to granted(context, Manifest.permission.READ_CALL_LOG),
-                SetupStep.BATTERY to (hasBatteryExemption(context) || (module && PrivilegedAudio.isSystemApp(context))),
-                SetupStep.STORAGE to hasStorageAccess(context),
-                SetupStep.NOTIFICATION_ACCESS to hasNotificationAccess(context)
-            ),
-            moduleMode = module
+    fun check(context: Context): SetupStatus = SetupStatus(
+        mapOf(
+            SetupStep.SHIZUKU_INSTALLED to isShizukuInstalled(context),
+            SetupStep.SHIZUKU_RUNNING to isShizukuRunning(),
+            SetupStep.SHIZUKU_PERMISSION to (isShizukuRunning() && hasShizukuPermission(context)),
+            SetupStep.NOTIFICATIONS to hasNotifications(context),
+            SetupStep.PHONE_STATE to granted(context, Manifest.permission.READ_PHONE_STATE),
+            SetupStep.CONTACTS to granted(context, Manifest.permission.READ_CONTACTS),
+            SetupStep.CALL_LOG to granted(context, Manifest.permission.READ_CALL_LOG),
+            SetupStep.BATTERY to hasBatteryExemption(context),
+            SetupStep.STORAGE to hasStorageAccess(context),
+            SetupStep.NOTIFICATION_ACCESS to hasNotificationAccess(context)
         )
-    }
+    )
 
     /** Convenience for screens that only need one yes/no: can a phone call be recorded right now? */
     fun isReady(context: Context): Boolean = check(context).readyForPhoneCalls

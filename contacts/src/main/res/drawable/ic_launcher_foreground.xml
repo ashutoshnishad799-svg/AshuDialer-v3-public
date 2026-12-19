@@ -1,20 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- the round "page" behind the person -->
-    <path android:fillColor="#29FFFFFF"
-        android:pathData="M54,54m-28,0a28,28 0,1 1,56 0a28,28 0,1 1,-56 0" />
-    <!-- head -->
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M54,37m-10.5,0a10.5,10.5 0,1 1,21 0a10.5,10.5 0,1 1,-21 0" />
-    <!-- shoulders -->
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M33,77C33,64.5 42.4,54.5 54,54.5C65.6,54.5 75,64.5 75,77L75,78.5C75,79.9 73.9,81 72.5,81L35.5,81C34.1,81 33,79.9 33,78.5Z" />
-    <!-- index tabs on the edge of the address book -->
-    <path android:fillColor="#B3FFFFFF"
-        android:pathData="M81.5,34h2.5a2,2 0,0 1,2 2v5a2,2 0,0 1,-2 2h-2.5z" />
-    <path android:fillColor="#B3FFFFFF"
-        android:pathData="M81.5,47h2.5a2,2 0,0 1,2 2v5a2,2 0,0 1,-2 2h-2.5z" />
-    <path android:fillColor="#B3FFFFFF"
-        android:pathData="M81.5,60h2.5a2,2 0,0 1,2 2v5a2,2 0,0 1,-2 2h-2.5z" />
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- a simple "person" glyph in the middle of the adaptive icon -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,30m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M34,74C34,62 43,54 54,54C65,54 74,62 74,74L74,76L34,76Z" />
 </vector>

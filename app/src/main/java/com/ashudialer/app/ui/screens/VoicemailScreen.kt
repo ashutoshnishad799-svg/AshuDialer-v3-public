@@ -98,9 +98,7 @@ import com.ashudialer.app.data.VoicemailNumber
 import com.ashudialer.app.data.VoicemailRepository
 import com.ashudialer.app.data.VoicemailSettings
 import com.ashudialer.app.telecom.VoiceChoice
-import com.ashudialer.app.telecom.VoicePreset
 import com.ashudialer.app.telecom.VoiceRecorder
-import com.ashudialer.app.telecom.ShizukuMessageRecorder
 import com.ashudialer.app.telecom.VoicemailAudio
 import com.ashudialer.app.telecom.VoicemailEngine
 import com.ashudialer.app.telecom.VoicemailHelper
@@ -567,7 +565,7 @@ private fun SetupTab(
                     when {
                         !config.enabled -> "Off. Calls you do not answer just ring out."
                         machineMode == VoicemailEngine.AudioMode.NONE ->
-                            "On, but it will NOT answer yet: set up Shizuku (no root needed), install the Ashu Dialer module, or allow Basic loudspeaker mode below."
+                            "On, but it will NOT answer yet: install the Ashu Dialer module, or allow Basic loudspeaker mode below."
                         else ->
                             "Picks up a call you do not answer after ${config.answerAfterSeconds} seconds, plays your " +
                                 "greeting and records the caller's message."
@@ -725,33 +723,6 @@ private fun <T> ChoiceChips(
                     .bounceClick { onSelect(value) }
                     .padding(horizontal = 16.dp, vertical = 9.dp)
             )
-        }
-    }
-}
-
-/** One ready-made voice model: its name, a short feel, and whether it is a man's or a woman's voice. */
-@Composable
-private fun VoiceModelCard(preset: VoicePreset, selected: Boolean, palette: DialerPalette, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier = Modifier
-            .size(width = 132.dp, height = 92.dp)
-            .clip(shape)
-            .background(if (selected) palette.accentSoft else palette.searchBackground)
-            .border(if (selected) 1.5.dp else 0.dp, if (selected) palette.accent else Color.Transparent, shape)
-            .bounceClick(onClick = onClick)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = if (preset.gender == VoicemailConfig.VOICE_MALE) "MAN" else "WOMAN",
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = palette.accent
-        )
-        Column {
-            Text(preset.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1)
-            Text(preset.subtitle, fontSize = 11.5.sp, color = palette.textSecondary, maxLines = 2, lineHeight = 14.sp)
         }
     }
 }
@@ -976,7 +947,6 @@ private fun ModeCard(config: VoicemailConfig, settings: VoicemailSettings, palet
     var tick by remember { mutableIntStateOf(0) }
     val real = remember(tick) { PrivilegedAudio.canAnswerForReal(context) }
     val moduleThere = remember(tick) { PrivilegedAudio.hasCaptureAudioOutput(context) }
-    val shizukuReady = remember(tick) { ShizukuMessageRecorder.ready(context) }
     var showDetails by remember { mutableStateOf(false) }
 
     Column(
@@ -1001,8 +971,7 @@ private fun ModeCard(config: VoicemailConfig, settings: VoicemailSettings, palet
                     when {
                         real -> "Module mode: real voicemail"
                         moduleThere -> "Module found, voicemail audio not ready"
-                        shizukuReady -> "Shizuku mode: silent voicemail, no root"
-                        else -> "Module / Shizuku not set up"
+                        else -> "Module not installed"
                     },
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
@@ -1012,8 +981,7 @@ private fun ModeCard(config: VoicemailConfig, settings: VoicemailSettings, palet
                     when {
                         real -> "The caller hears your greeting straight in the call, and you hear nothing. The caller's voice is recorded cleanly."
                         moduleThere -> "The module is flashed, but the phone has no call-audio output or the switch is off in the module's Web UI. Open Details."
-                        shizukuReady -> "Shizuku is running and allowed. The greeting plays on the loudspeaker, then the phone goes silent and the caller's message is recorded straight from the call. Nothing is played to you."
-                        else -> "For a SILENT voicemail use Shizuku (no root: open Call recording setup and finish the Shizuku steps) or the Ashu Dialer module (root). Without them the caller is heard on the loudspeaker."
+                        else -> "Real voicemail needs the Ashu Dialer module (Magisk / KernelSU / APatch). Flash it from the GitHub Releases page, then reboot."
                     },
                     fontSize = 12.5.sp,
                     color = palette.textSecondary
@@ -1025,8 +993,8 @@ private fun ModeCard(config: VoicemailConfig, settings: VoicemailSettings, palet
                 Column(Modifier.weight(1f)) {
                     Text("Basic loudspeaker mode", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                     Text(
-                        "Without the module the greeting plays on the loudspeaker. With Shizuku the caller's message is then recorded " +
-                            "silently; without it you also hear the caller. Off = the machine only answers when Shizuku can record silently.",
+                        "Without the module the app can only answer on the loudspeaker. You will hear the caller and the greeting " +
+                            "may not reach them. Off = the machine does not answer at all.",
                         fontSize = 12.5.sp,
                         color = palette.textSecondary
                     )
@@ -1188,49 +1156,18 @@ private fun GreetingCard(
             Text("Voice", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
             ChoiceChips(
                 options = listOf("Woman" to VoicemailConfig.VOICE_FEMALE, "Man" to VoicemailConfig.VOICE_MALE),
-                selected = if (config.voiceName.isBlank() && config.voicePreset.isBlank()) config.voiceGender else "",
+                selected = if (config.voiceName.isBlank()) config.voiceGender else "",
                 palette = palette
-            ) { gender -> settings.update { it.copy(voiceGender = gender, voiceName = "", voicePreset = "") } }
+            ) { gender -> settings.update { it.copy(voiceGender = gender, voiceName = "") } }
             if (config.voiceName.isNotBlank()) {
                 Text(
-                    "A voice you picked from the list is in use. Tap Woman or Man (or a voice model) to go back to automatic.",
+                    "A voice you picked from the list is in use. Tap Woman or Man to go back to automatic.",
                     fontSize = 12.5.sp,
                     color = palette.textSecondary
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("More voices", palette) { showVoices = true }
-            }
-
-            Text("Voice models", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-            Text(
-                "Tap a model to use it and hear it. Every model has its own pitch and speed; the men's models start from a man's voice.",
-                fontSize = 12.5.sp,
-                color = palette.textSecondary
-            )
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                VoicemailAudio.PRESETS.forEach { preset ->
-                    VoiceModelCard(
-                        preset = preset,
-                        selected = config.voiceName.isBlank() && config.voicePreset == preset.id,
-                        palette = palette
-                    ) {
-                        settings.update { it.copy(voicePreset = preset.id, voiceGender = preset.gender, voiceName = "") }
-                        if (!previewing) {
-                            togglePreview(
-                                config.copy(
-                                    voicePreset = preset.id,
-                                    voiceGender = preset.gender,
-                                    voiceName = "",
-                                    greetingText = draft.ifBlank { VoicemailConfig.DEFAULT_GREETING }
-                                )
-                            )
-                        }
-                    }
-                }
             }
 
             Text("What the voice says", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
@@ -1251,7 +1188,7 @@ private fun GreetingCard(
                 )
             }
             Text(
-                "Write it in English so the voice sounds natural. Text written in Hindi (Devanagari) is read by a Hindi voice.",
+                "Write it in English so the voice sounds natural.",
                 fontSize = 12.5.sp,
                 color = palette.textSecondary
             )
@@ -1392,7 +1329,7 @@ private fun GreetingCard(
                 )
             },
             onPick = { choice ->
-                settings.update { it.copy(voiceName = choice?.name.orEmpty(), voicePreset = "", voiceGender = choice?.gender ?: it.voiceGender) }
+                settings.update { it.copy(voiceName = choice?.name.orEmpty(), voiceGender = choice?.gender ?: it.voiceGender) }
             },
             onDismiss = {
                 previewStop.set(true)

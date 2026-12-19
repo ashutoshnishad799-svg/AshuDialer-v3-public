@@ -81,10 +81,10 @@ fun FullScreenDialer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 6.dp, end = 6.dp, top = 0.dp, bottom = 0.dp),
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
+                IconButton(onClick = onClose) {
                     Icon(
                         Icons.Filled.KeyboardArrowDown,
                         contentDescription = "Close dialer",
@@ -100,7 +100,7 @@ fun FullScreenDialer(
                     modifier = Modifier.weight(1f)
                 )
                 Box {
-                    IconButton(onClick = onOpenVoicemailInbox, modifier = Modifier.size(44.dp)) {
+                    IconButton(onClick = onOpenVoicemailInbox) {
                         Icon(
                             Icons.Filled.Voicemail,
                             contentDescription = "Voicemail",
@@ -131,7 +131,6 @@ fun FullScreenDialer(
                 onVoicemail = onVoicemail,
                 layoutStyle = layoutStyle,
                 wideSuggestions = wideSuggestions,
-                numberOnTop = true,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()

@@ -35,25 +35,3 @@
 3. Speak after the beep, then hang up: Voicemail > Messages shows the message; Recents shows a "Voicemail" chip on the missed call.
 4. Try "Only selected numbers" with the other phone's number in / out of the list.
 5. While the machine talks, tap "Pick up" on the call screen: you should be talking to the caller normally.
-
-## Silent voicemail without root (Shizuku) - 2.4.0
-
-The module (root) is the only way to play the greeting INTO the call. Without it the greeting still goes out on the loudspeaker
-(the phone's own microphone carries it to the caller), but the caller's message no longer has to come out of the loudspeaker:
-
-1. The call volume goes up and the loudspeaker turns on; if Shizuku is ready the capture is started (paused) on a helper thread.
-2. Greeting + beep play.
-3. The phone drops to the earpiece at the lowest volume with the microphone off, and the capture is un-paused: the caller's voice
-   is recorded straight from the call (`voice-call-downlink`, then `voice-call`, then the source chosen in Call recording setup,
-   then `mic-voice-communication`). A source that delivers only silence for 6 s is replaced by the next one on a fresh file.
-4. It ends when the caller hangs up, you tap Accept / Decline, or the longest length (2 min) is reached. A message captured
-   through Shizuku is an `.m4a`; one captured with the module or the microphone is a `.wav`.
-5. If the silent capture fails, the message is recorded through the loudspeaker instead - a message is never lost.
-
-While the machine has a call the normal call recorder does not start (`CallRecordingCoordinator.voicemailBusyCheck`).
-
-### Extra things to test on a real phone
-- Shizuku running + permission given, "Basic loudspeaker mode" OFF: the machine still answers, you hear your greeting, then nothing.
-- Same with Shizuku stopped: it does not answer (or answers on the loudspeaker if Basic mode is ON).
-- Accept call while the caller is recording: you hear the caller at normal volume, the microphone works, the call is recorded.
-- Decline while recording: the message so far is saved.

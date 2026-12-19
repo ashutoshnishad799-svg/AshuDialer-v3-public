@@ -253,7 +253,6 @@ class PixelInCallService : InCallService() {
         // currentCall point at a disconnected call and the next UI launch can
         // immediately close or show the wrong caller.
         runCatching { VoicemailEngine.onServiceDestroyed() }
-        IncomingRinger.stop()
         _allCalls.toList().forEach { call ->
             runCatching { call.unregisterCallback(callCallback) }
         }
@@ -328,7 +327,6 @@ class PixelInCallService : InCallService() {
             super.onStateChanged(call, state)
             Log.d(TAG, "Call state changed: $state")
             notifyListeners()
-            syncBackupRinger()
 
             // The built-in answering machine: it sees every state change (it starts its session when a call it picked
             // up becomes active, and cancels its pick-up timer once the call is no longer ringing).
@@ -543,7 +541,6 @@ class PixelInCallService : InCallService() {
         call.unregisterCallback(callCallback)
         _allCalls.remove(call)
         notifyListeners()
-        syncBackupRinger()
         if (_allCalls.none { it.state != Call.STATE_DISCONNECTED }) {
             typedDtmf = ""
             PixelInCallService.callAudioState = null
@@ -769,25 +766,7 @@ class PixelInCallService : InCallService() {
             }
             val pattern = VibrationPattern.fromId(patternId)
             playVibrationPattern(pattern)
-            // If this phone's own ringer stays quiet for the call (Xiaomi HyperOS / MIUI), the app rings by itself a moment
-            // later. The call list belongs to the main thread, so the check is made there.
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                if (_allCalls.any { it.state == Call.STATE_RINGING }) {
-                    IncomingRinger.onRingStart(applicationContext, pattern)
-                }
-            }
         }
-    }
-
-    /** The backup ringer stops as soon as no call is ringing any more (answered, declined, hung up, or removed). */
-    private fun syncBackupRinger() {
-        if (_allCalls.none { it.state == Call.STATE_RINGING }) IncomingRinger.stop()
-    }
-
-    /** The person pressed a volume / power button while the call rings: silence everything the app started. */
-    override fun onSilenceRinger() {
-        super.onSilenceRinger()
-        IncomingRinger.stop()
     }
 
     /**

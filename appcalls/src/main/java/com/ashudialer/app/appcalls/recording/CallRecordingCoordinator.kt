@@ -41,14 +41,6 @@ class CallRecordingCoordinator private constructor(context: Context) {
         @Volatile
         private var INSTANCE: CallRecordingCoordinator? = null
 
-        /**
-         * Set by the built-in answering machine: true while it has a call. The machine saves the caller's message itself, so
-         * the normal call recorder must not start a second capture of the same call (two captures on one call can break each
-         * other). When the person picks up, it turns false and the call is recorded like any other answered call.
-         */
-        @Volatile
-        var voicemailBusyCheck: (() -> Boolean)? = null
-
         fun getInstance(context: Context): CallRecordingCoordinator =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: CallRecordingCoordinator(context.applicationContext).also { INSTANCE = it }
@@ -215,7 +207,6 @@ class CallRecordingCoordinator private constructor(context: Context) {
     /** Decides start / standby / nothing from the user's settings and sends the service command. */
     private fun evaluateAndStart(stillRinging: Boolean = false) {
         if (recordingStarted) return
-        if (voicemailBusyCheck?.invoke() == true) return
         val current = session ?: return
 
         val configured = prefs.callRecordingEnabled &&

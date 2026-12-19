@@ -157,7 +157,6 @@ fun ShizukuSetupScreen(
 
     val s = status
     val ready = s?.readyForPhoneCalls == true
-    val moduleMode = s?.moduleMode == true
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -185,20 +184,15 @@ fun ShizukuSetupScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        when {
-                            ready && moduleMode -> "Recording works through the Ashu module (system mode) on this phone. Shizuku is not needed. Turn the switch on and calls are recorded automatically."
-                            ready -> "Every required step is done. Turn the switch on and calls will be recorded automatically."
-                            else -> "Finish the required steps below (they turn green as you go). Never used Shizuku? Tap the ? button above for a step-by-step guide."
-                        },
+                        if (ready) "Every required step is done. Turn the switch on and calls will be recorded automatically."
+                        else "Finish the required steps below (they turn green as you go). Never used Shizuku? Tap the ? button above for a step-by-step guide.",
                         fontSize = 12.5.sp, color = palette.textSecondary, lineHeight = 18.sp
                     )
-                    if (!moduleMode) {
-                        Spacer(Modifier.height(12.dp))
-                        Button(
-                            onClick = onOpenGuide,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Beginner guide: set up Shizuku step by step", fontSize = 13.sp) }
-                    }
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = onOpenGuide,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Beginner guide: set up Shizuku step by step", fontSize = 13.sp) }
                     Spacer(Modifier.height(8.dp))
                     SwitchRow(
                         title = "Record calls",
@@ -218,10 +212,9 @@ fun ShizukuSetupScreen(
                 item(key = step.name) {
                     val done = s?.isDone(step) == true
                     // Steps that come after Shizuku itself stay disabled until Shizuku is running, mirroring Ever.
-                    val shizukuStep = step == SetupStep.SHIZUKU_INSTALLED || step == SetupStep.SHIZUKU_RUNNING || step == SetupStep.SHIZUKU_PERMISSION
                     StepRow(
                         title = step.title,
-                        why = if (moduleMode && shizukuStep) "Not needed on this phone: the Ashu module records calls by itself." else step.why,
+                        why = step.why,
                         required = step.required,
                         done = done,
                         buttonLabel = buttonLabel(step, installed),

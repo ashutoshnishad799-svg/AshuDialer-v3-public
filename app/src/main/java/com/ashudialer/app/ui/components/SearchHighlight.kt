@@ -18,17 +18,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 
 /**
- * The colour the typed part of a name is painted in. The theme's accent is used when it is a real colour; on a grey /
- * black / white theme (where an "accent" would not stand out from the text) a vivid orange is used instead, so the
- * typed letters are ALWAYS clearly coloured.
- */
-private fun vividHighlight(accent: Color): Color {
-    val strongest = maxOf(accent.red, accent.green, accent.blue)
-    val weakest = minOf(accent.red, accent.green, accent.blue)
-    return if (strongest - weakest < 0.22f) Color(0xFFFF7A00) else accent
-}
-
-/**
  * Colours the part of [text] that was typed in a search bar - the same cue the onboarding shows - and leaves the rest
  * exactly as the caller styled it (so the caller's own Text colour still applies).
  *
@@ -44,8 +33,7 @@ private fun vividHighlight(accent: Color): Color {
 fun highlightMatch(text: String, query: String, highlight: Color): AnnotatedString {
     val q = query.trim()
     if (q.isEmpty() || text.isEmpty()) return AnnotatedString(text)
-    val vivid = vividHighlight(highlight)
-    val style = SpanStyle(color = vivid, fontWeight = FontWeight.Bold, background = vivid.copy(alpha = 0.22f))
+    val style = SpanStyle(color = highlight, fontWeight = FontWeight.Bold, background = highlight.copy(alpha = 0.16f))
 
     // 1) the text itself contains what was typed (names, and numbers typed exactly as they are printed)
     if (text.contains(q, ignoreCase = true)) {

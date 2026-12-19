@@ -12,8 +12,8 @@ android {
         applicationId = "com.ashudialer.contacts"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 1
+        versionName = "1.0.0"
         vectorDrawables { useSupportLibrary = true }
         resourceConfigurations += listOf("en")
     }
@@ -38,11 +38,8 @@ android {
 
     buildTypes {
         release {
-            // Small APK: R8 removes every unused class (most of the icon pack and Compose) and the resource shrinker drops
-            // everything nothing refers to. This app has no reflection of its own, so nothing needs to be kept by hand.
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            isMinifyEnabled = false
+            isShrinkResources = false
             signingConfig = if (signingConfigs.getByName("release").storeFile?.exists() == true) {
                 signingConfigs.getByName("release")
             } else {
@@ -70,11 +67,6 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
-            // Build metadata and a debugging helper that nothing reads at run time: a few hundred KB less.
-            excludes += "DebugProbesKt.bin"
-            excludes += "/kotlin/**"
-            excludes += "/META-INF/*.version"
-            excludes += "/META-INF/*.kotlin_module"
         }
     }
 }
