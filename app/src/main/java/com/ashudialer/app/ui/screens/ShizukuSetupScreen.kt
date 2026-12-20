@@ -157,6 +157,7 @@ fun ShizukuSetupScreen(
 
     val s = status
     val ready = s?.readyForPhoneCalls == true
+    val moduleMode = s?.moduleMode == true
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -184,15 +185,35 @@ fun ShizukuSetupScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        if (ready) "Every required step is done. Turn the switch on and calls will be recorded automatically."
-                        else "Finish the required steps below (they turn green as you go). Never used Shizuku? Tap the ? button above for a step-by-step guide.",
+                        when {
+                            ready && moduleMode -> "Recording works through the Ashu module (system mode) on this phone. Shizuku is not needed. Turn the switch on and calls are recorded automatically."
+                            ready -> "Every required step is done. Turn the switch on and calls will be recorded automatically."
+                            else -> "Finish the required steps below (they turn green as you go). Never used Shizuku? Tap the ? button above for a step-by-step guide."
+                        },
                         fontSize = 12.5.sp, color = palette.textSecondary, lineHeight = 18.sp
                     )
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = onOpenGuide,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Beginner guide: set up Shizuku step by step", fontSize = 13.sp) }
+                    // Why the module is (not) used: a flashed module that the app cannot see is the usual reason this page still
+                    // asks for Shizuku, so the exact cause is written out.
+                    val moduleNote = when {
+                        moduleMode -> null
+                        com.ashudialer.app.appcalls.PrivilegedAudio.hasCaptureAudioOutput(context) ->
+                            "The Ashu module is installed, but call recording is switched OFF in the module's Web UI (KernelSU / MMRL / WebUI X)."
+                        com.ashudialer.app.appcalls.PrivilegedAudio.isSystemApp(context) ->
+                            "This is the system copy of the app, but the module's permissions are not granted yet. Reboot once after flashing the module."
+                        else ->
+                            "Ashu module not detected. Flash it, reboot, then open this app again: the app must be the module's system copy (do not install another APK over it unless it is from the same build)."
+                    }
+                    if (moduleNote != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(moduleNote, fontSize = 12.sp, color = palette.textSecondary, lineHeight = 17.sp)
+                    }
+                    if (!moduleMode) {
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = onOpenGuide,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Beginner guide: set up Shizuku step by step", fontSize = 13.sp) }
+                    }
                     Spacer(Modifier.height(8.dp))
                     SwitchRow(
                         title = "Record calls",
@@ -212,9 +233,10 @@ fun ShizukuSetupScreen(
                 item(key = step.name) {
                     val done = s?.isDone(step) == true
                     // Steps that come after Shizuku itself stay disabled until Shizuku is running, mirroring Ever.
+                    val shizukuStep = step == SetupStep.SHIZUKU_INSTALLED || step == SetupStep.SHIZUKU_RUNNING || step == SetupStep.SHIZUKU_PERMISSION
                     StepRow(
                         title = step.title,
-                        why = step.why,
+                        why = if (moduleMode && shizukuStep) "Not needed on this phone: the Ashu module records calls by itself." else step.why,
                         required = step.required,
                         done = done,
                         buttonLabel = buttonLabel(step, installed),

@@ -27,6 +27,27 @@ Recordings are saved in `Music/Ashu Dialer/`, in one folder per source: `Phone`,
 If a recording turns out to contain only silence, the app tries the next audio source by itself
 (for app calls) and otherwise tells you, so you do not find an empty file after the call.
 
+## Two ways to record calls and take voicemail
+
+| | Needs | Call recording | Voicemail |
+|---|---|---|---|
+| **Module (root)** | Magisk / KernelSU / APatch | straight from the call, no Shizuku | greeting goes INTO the call, you hear nothing |
+| **Shizuku (no root)** | Shizuku running + allowed | straight from the call | greeting on the loudspeaker, then the phone goes silent and the caller is recorded from the call |
+
+With the module flashed, **Call recording setup shows "Ready to record"** and the Shizuku steps read "not needed". If the page still
+asks for Shizuku, it now says exactly why (module not detected / switched off in its Web UI / reboot needed).
+The module has its own Web UI (open it from KernelSU / MMRL / WebUI X): a dark, card based page with **Configuration** (status +
+feature switches) and **Advanced** (repair, open the apps, collect a log) tabs.
+
+## What's new in 2.4.0
+
+- Silent voicemail without root (Shizuku), voice models (men and women, Hindi voice for Hindi text), a new voicemail call screen
+  with Accept / Decline, longer messages (2 min).
+- Incoming calls on Xiaomi HyperOS / MIUI: the call notification now pops up, and the app rings by itself when the phone does not.
+- Full-screen dialer: number at the top; the contact suggestions stay inside the screen margins (no more cut avatar / call button).
+- Ashu Contacts is now a small release build (R8 + resource shrinking), named just "Contacts".
+- See `CHANGELOG.md` for everything.
+
 ## Security
 
 Release builds carry the fingerprint of the official signing certificate (CI reads it from the keystore). A copy that was

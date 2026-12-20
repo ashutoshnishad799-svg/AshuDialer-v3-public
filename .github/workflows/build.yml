@@ -176,15 +176,26 @@ jobs:
           ASHU_RELEASE_KEY_PASSWORD: ${{ secrets.ASHU_RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          ./gradlew :contacts:assembleRelease \
-            -PASHU_RELEASE_STORE_FILE="ashuphone-release.keystore" \
-            -PASHU_RELEASE_STORE_PASSWORD="$ASHU_RELEASE_STORE_PASSWORD" \
-            -PASHU_RELEASE_KEY_ALIAS="$ASHU_RELEASE_KEY_ALIAS" \
+          SIGN=(
+            -PASHU_RELEASE_STORE_FILE="ashuphone-release.keystore"
+            -PASHU_RELEASE_STORE_PASSWORD="$ASHU_RELEASE_STORE_PASSWORD"
+            -PASHU_RELEASE_KEY_ALIAS="$ASHU_RELEASE_KEY_ALIAS"
             -PASHU_RELEASE_KEY_PASSWORD="$ASHU_RELEASE_KEY_PASSWORD"
+          )
+          # Normal build = R8 code + resource shrinking (small APK). If shrinking ever fails, build once more without it so
+          # Contacts is never missing from the release.
+          ./gradlew :contacts:assembleRelease "${SIGN[@]}" || {
+            echo "::warning::Contacts shrinking (R8) failed, retrying without it"
+            ./gradlew :contacts:assembleRelease -PcontactsNoMinify=true "${SIGN[@]}"
+          }
           CAPK=$(find contacts/build/outputs/apk -type f -name "*.apk" ! -name '*unsigned*' | head -1)
           if [ -n "$CAPK" ]; then
             cp "$CAPK" ci-artifacts/AshuContacts-Release-Signed.apk
             echo "Contacts APK: $CAPK"
+            ls -l ci-artifacts/AshuContacts-Release-Signed.apk
+            SIZE=$(stat -c %s ci-artifacts/AshuContacts-Release-Signed.apk)
+            echo "Contacts APK size: $((SIZE / 1024)) KB"
+            if [ "$SIZE" -gt 15000000 ]; then echo "::warning::Contacts APK is bigger than 15 MB ($((SIZE / 1024)) KB)"; fi
           fi
 
       # The flashable Magisk / KernelSU / APatch module (system mode: call recording without Shizuku, real voicemail,

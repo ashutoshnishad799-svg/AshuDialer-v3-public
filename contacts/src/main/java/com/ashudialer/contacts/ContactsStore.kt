@@ -52,14 +52,29 @@ data class ContactDetail(
     val note: String
 )
 
-/** What the edit screen hands back to be saved. */
+/** What the edit screen hands back to be saved. [accountType] / [accountName] = where a NEW contact is stored (null = this phone only). */
 data class ContactDraft(
     val name: String,
     val phones: List<String>,
     val emails: List<String>,
     val company: String,
-    val note: String
+    val note: String,
+    val accountType: String? = null,
+    val accountName: String? = null
 )
+
+/** A place a contact can be saved: this phone only, or an account that syncs it (Google...). */
+data class AccountOption(val type: String?, val name: String?) {
+    val isLocal: Boolean get() = type.isNullOrBlank() || name.isNullOrBlank()
+
+    val label: String
+        get() = when {
+            isLocal -> "Phone"
+            type == "com.google" -> "Google"
+            type.orEmpty().contains("sim", ignoreCase = true) -> "SIM"
+            else -> type.orEmpty().substringAfterLast('.').replaceFirstChar { it.uppercase() }
+        }
+}
 
 /**
  * Reads and writes the phone's contacts through the system contacts provider, so Ashu Contacts shows exactly the contacts
@@ -232,8 +247,8 @@ class ContactsStore(private val context: Context) {
             if (existingId == null) {
                 ops.add(
                     ContentProviderOperation.newInsert(RawContacts.CONTENT_URI)
-                        .withValue(RawContacts.ACCOUNT_TYPE, null)
-                        .withValue(RawContacts.ACCOUNT_NAME, null)
+                        .withValue(RawContacts.ACCOUNT_TYPE, draft.accountType)
+                        .withValue(RawContacts.ACCOUNT_NAME, draft.accountName)
                         .build()
                 )
             } else {
@@ -291,6 +306,76 @@ class ContactsStore(private val context: Context) {
             Log.w(TAG, "Could not save the contact", e)
             false
         }
+    }
+
+    /** The places a new contact can be saved: this phone, plus every account (Google, ...) the phone already syncs contacts with. */
+    fun accounts(): List<AccountOption> {
+        val seen = LinkedHashSet<Pair<String, String>>()
+        try {
+            resolver.query(
+                ContactsContract.Settings.CONTENT_URI,
+                arrayOf(ContactsContract.Settings.ACCOUNT_TYPE, ContactsContract.Settings.ACCOUNT_NAME),
+                null, null, null
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val type = c.getString(0).orEmpty()
+                    val name = c.getString(1).orEmpty()
+                    if (type.isNotBlank() && name.isNotBlank()) seen.add(type to name)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read the contact accounts", e)
+        }
+        if (seen.isEmpty()) {
+            try {
+                resolver.query(
+                    RawContacts.CONTENT_URI,
+                    arrayOf(RawContacts.ACCOUNT_TYPE, RawContacts.ACCOUNT_NAME),
+                    RawContacts.DELETED + "=0", null, null
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        val type = c.getString(0).orEmpty()
+                        val name = c.getString(1).orEmpty()
+                        if (type.isNotBlank() && name.isNotBlank()) seen.add(type to name)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not read the accounts that own contacts", e)
+            }
+        }
+        val out = ArrayList<AccountOption>()
+        out.add(AccountOption(null, null))
+        seen.forEach { out.add(AccountOption(it.first, it.second)) }
+        return out
+    }
+
+    /** Where an existing contact is stored (null when unknown). */
+    fun accountOf(contactId: Long): AccountOption? = try {
+        resolver.query(
+            RawContacts.CONTENT_URI,
+            arrayOf(RawContacts.ACCOUNT_TYPE, RawContacts.ACCOUNT_NAME),
+            RawContacts.CONTACT_ID + "=?",
+            arrayOf(contactId.toString()),
+            RawContacts._ID + " ASC"
+        )?.use { c -> if (c.moveToFirst()) AccountOption(c.getString(0), c.getString(1)) else null }
+    } catch (e: Exception) {
+        Log.w(TAG, "Could not read the account of a contact", e)
+        null
+    }
+
+    /** (contact id, name) of the contact that already owns [number], or null. Used for the "already saved as ..." hint. */
+    fun contactForNumber(number: String): Pair<Long, String>? = try {
+        if (number.count { it.isDigit() } < 5) {
+            null
+        } else {
+            resolver.query(
+                Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)),
+                arrayOf(ContactsContract.PhoneLookup._ID, ContactsContract.PhoneLookup.DISPLAY_NAME),
+                null, null, null
+            )?.use { c -> if (c.moveToFirst()) Pair(c.getLong(0), c.getString(1).orEmpty()) else null }
+        }
+    } catch (e: Exception) {
+        null
     }
 
     private fun firstRawContactId(contactId: Long): Long? =

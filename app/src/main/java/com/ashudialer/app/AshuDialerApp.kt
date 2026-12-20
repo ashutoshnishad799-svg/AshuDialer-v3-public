@@ -265,18 +265,13 @@ class AshuDialerApp : Application() {
             // and is required for setFullScreenIntent to actually take over
             // the screen - a lower importance channel would only add a
             // silent status-bar icon.
+            // v2.4.0: the channel used to be fully silent, and Xiaomi HyperOS / MIUI file such a channel under "Silent
+            // notifications" (no pop-up, no sound). It now has a silent sound + a 1 ms vibration so the phone treats it as an
+            // alert; see CallNotificationHelper.buildIncomingChannel. A channel cannot be changed once it exists, so it has a
+            // new id and the old one is removed.
+            manager.deleteNotificationChannel(com.ashudialer.app.telecom.CallNotificationHelper.LEGACY_CHANNEL_ID)
             manager.createNotificationChannel(
-                NotificationChannel(
-                    com.ashudialer.app.telecom.CallNotificationHelper.CHANNEL_ID,
-                    "Incoming calls",
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = "Shows the incoming call screen and ringtone controls"
-                    setSound(null, null) // ringtone itself is played separately, not via notification sound
-                    enableVibration(false) // vibration handled separately too, see PixelInCallService.vibrateForIncomingCall
-                    setBypassDnd(true)
-                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                }
+                com.ashudialer.app.telecom.CallNotificationHelper.buildIncomingChannel(this)
             )
 
             // The ongoing-call notification is what shows on the lock screen and in the shade while a call is running, and

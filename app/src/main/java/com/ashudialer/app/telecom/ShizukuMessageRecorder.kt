@@ -142,22 +142,23 @@ internal class ShizukuMessageRecorder(context: Context) {
                 val now = SystemClock.elapsedRealtime()
                 val elapsed = now - started
 
-                val bytes = engine.lastFrameBytes
-                // One AAC frame of silence is 13 bytes; speech is several times that. Good enough for a level meter.
-                val level = if (bytes > 24) ((bytes - 20) * 140).coerceIn(0, 12_000) else 0
+                // Only the capture API that the build has always had is used here. The engine says whether it is
+                // delivering digital silence; anything else counts as sound. The level meter is a simple "sound / no sound".
+                val sound = engine.framesCaptured > 25L && !engine.isCapturingSilence
+                val level = if (sound) 6_000 else 0
                 if (level > peak) peak = level
                 onLevel(level)
-                if (engine.soundFramesCaptured > 25L) heard = true
+                if (sound) heard = true
 
                 if (!engine.isReading && elapsed > 1_500L) {
                     problem = "The recording helper stopped"
                     break
                 }
                 if (elapsed >= rules.maxMs) break
-                if (rules.giveUpIfNoVoiceMs > 0L && engine.soundFramesCaptured == 0L && elapsed >= rules.giveUpIfNoVoiceMs) break
+                if (rules.giveUpIfNoVoiceMs > 0L && !heard && elapsed >= rules.giveUpIfNoVoiceMs) break
 
                 // This source is delivering digital silence only: start the next one on a fresh file.
-                if (now - lastSwitchAt >= 6_000L && engine.framesCaptured >= 150L && engine.soundFramesCaptured == 0L &&
+                if (now - lastSwitchAt >= 6_000L && engine.framesCaptured >= 150L && engine.isCapturingSilence &&
                     sourceIndex + 1 < sources.size
                 ) {
                     val service = shell

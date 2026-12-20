@@ -24,9 +24,13 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,11 +59,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
@@ -86,7 +88,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -97,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -127,6 +132,26 @@ private fun mailTo(context: Context, address: String) {
     } catch (e: Exception) {
         Toast.makeText(context, "No e-mail app found", Toast.LENGTH_SHORT).show()
     }
+}
+
+private fun copyText(context: Context, text: String, done: String) {
+    try {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Contact", text))
+        // Android 13+ shows its own "copied" confirmation.
+        if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context, done, Toast.LENGTH_SHORT).show()
+    } catch (e: Exception) {
+        Toast.makeText(context, "Could not copy", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** A contact written out as plain text (name, company, numbers, e-mails, note) for "Copy contact". */
+private fun contactAsText(d: ContactDetail): String = buildString {
+    append(d.name)
+    if (d.company.isNotBlank()) append('\n').append(d.company)
+    d.phones.forEach { append('\n').append(it.label).append(": ").append(it.value) }
+    d.emails.forEach { append('\n').append(it.label).append(": ").append(it.value) }
+    if (d.note.isNotBlank()) append('\n').append(d.note)
 }
 
 private fun shareContact(context: Context, lookupKey: String) {
@@ -463,10 +488,13 @@ private fun DetailPage(
                     }
                 }) {
                     Icon(
-                        if (d.starred) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        if (d.starred) Icons.Filled.Star else ContactIcons.StarBorder,
                         contentDescription = "Favourite",
                         tint = if (d.starred) Color(0xFFF4B400) else MaterialTheme.colorScheme.onBackground
                     )
+                }
+                IconButton(onClick = { copyText(context, contactAsText(d), "Contact copied") }) {
+                    Icon(ContactIcons.ContentCopy, contentDescription = "Copy contact", tint = MaterialTheme.colorScheme.onBackground)
                 }
                 IconButton(onClick = { shareContact(context, d.lookupKey) }) {
                     Icon(Icons.Filled.Share, contentDescription = "Share", tint = MaterialTheme.colorScheme.onBackground)
@@ -505,6 +533,17 @@ private fun DetailPage(
                 if (d.company.isNotBlank()) {
                     Text(d.company, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                val account by produceState<AccountOption?>(initialValue = null, d.id) {
+                    value = withContext(Dispatchers.IO) { store.accountOf(d.id) }
+                }
+                account?.let { acc ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (acc.isLocal) "Saved on this phone only" else "Saved in " + acc.label + " - " + acc.name.orEmpty(),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Spacer(Modifier.height(20.dp))
 
                 val first = d.phones.firstOrNull()
@@ -516,7 +555,7 @@ private fun DetailPage(
                             Text("Call")
                         }
                         Button(onClick = { textNumber(context, first.value) }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Filled.Message, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(ContactIcons.Message, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Message")
                         }
@@ -532,8 +571,11 @@ private fun DetailPage(
                                     Text(p.value, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                                     Text(p.label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                                IconButton(onClick = { copyText(context, p.value, "Number copied") }) {
+                                    Icon(ContactIcons.ContentCopy, contentDescription = "Copy number", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 IconButton(onClick = { textNumber(context, p.value) }) {
-                                    Icon(Icons.Filled.Message, contentDescription = "Message", tint = MaterialTheme.colorScheme.primary)
+                                    Icon(ContactIcons.Message, contentDescription = "Message", tint = MaterialTheme.colorScheme.primary)
                                 }
                                 IconButton(onClick = { callNumber(context, p.value) }) {
                                     Icon(Icons.Filled.Call, contentDescription = "Call", tint = MaterialTheme.colorScheme.primary)
@@ -629,8 +671,24 @@ private fun EditPage(
     val phones = remember { mutableStateListOf<String>() }
     val emails = remember { mutableStateListOf<String>() }
     var saving by remember { mutableStateOf(false) }
+    var accounts by remember { mutableStateOf<List<AccountOption>>(emptyList()) }
+    var chosen by remember { mutableStateOf<AccountOption?>(null) }
+    var existingAccount by remember { mutableStateOf<AccountOption?>(null) }
+    var duplicateOf by remember { mutableStateOf<String?>(null) }
+
+    // The page opens like a box growing out of the + button (bottom right): it scales up, rises and fades in.
+    val open = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { open.animateTo(1f, tween(durationMillis = 420, easing = FastOutSlowInEasing)) }
 
     LaunchedEffect(id) {
+        val list = withContext(Dispatchers.IO) { store.accounts() }
+        accounts = list
+        if (id == null) {
+            // A Google account first, so a new contact is backed up and syncs by default.
+            chosen = list.firstOrNull { it.type == "com.google" } ?: list.first()
+        } else {
+            existingAccount = withContext(Dispatchers.IO) { store.accountOf(id) }
+        }
         if (id != null) {
             val d = withContext(Dispatchers.IO) { store.detail(id) }
             if (d != null) {
@@ -650,9 +708,30 @@ private fun EditPage(
         if (emails.isEmpty()) emails.add("")
     }
 
+    // "Already saved as ..." while the first number is typed.
+    val firstPhone = phones.firstOrNull().orEmpty()
+    LaunchedEffect(firstPhone) {
+        duplicateOf = null
+        if (firstPhone.count { it.isDigit() } >= 6) {
+            delay(450)
+            val hit = withContext(Dispatchers.IO) { store.contactForNumber(firstPhone) }
+            duplicateOf = if (hit != null && hit.first != id) hit.second else null
+        }
+    }
+
     Column(
         Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                val k = open.value
+                alpha = (k * 1.6f).coerceIn(0f, 1f)
+                scaleX = 0.86f + 0.14f * k
+                scaleY = 0.86f + 0.14f * k
+                translationY = (1f - k) * 40.dp.toPx()
+                transformOrigin = TransformOrigin(0.9f, 0.95f)
+                shape = RoundedCornerShape((36f * (1f - k)).dp)
+                clip = true
+            }
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -684,7 +763,9 @@ private fun EditPage(
                                         phones = cleanPhones,
                                         emails = emails.toList(),
                                         company = company,
-                                        note = note
+                                        note = note,
+                                        accountType = if (id == null) chosen?.type else null,
+                                        accountName = if (id == null) chosen?.name else null
                                     ),
                                     id
                                 )
@@ -732,11 +813,38 @@ private fun EditPage(
                     }
                 }
             }
+            val dup = duplicateOf
+            if (dup != null) {
+                Text("Already saved as $dup", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
+            }
             TextButton(onClick = { phones.add("") }) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Add number")
             }
+
+            // Where this contact will live: Google (synced + backed up) or this phone only.
+            if (id == null && accounts.size > 1) {
+                Text("Save to", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    accounts.forEach { option ->
+                        AccountChip(option, selected = option == chosen) { chosen = option }
+                    }
+                }
+            }
+            val target = if (id == null) chosen else existingAccount
+            if (target != null) {
+                Text(
+                    accountMessage(target),
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             Text("E-mail", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             emails.forEachIndexed { index, value ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -775,6 +883,35 @@ private fun EditPage(
             )
             Spacer(Modifier.height(30.dp))
         }
+    }
+}
+
+/** The one-line explanation shown under the number: where the contact is (or will be) saved. */
+private fun accountMessage(option: AccountOption): String = when {
+    option.isLocal -> "Saved only on this phone. It will not sync or be backed up, so a reset or a lost phone loses it."
+    option.type == "com.google" -> "Saved to your Google account ${option.name}. It syncs to all your devices and is backed up."
+    else -> "Saved to your ${option.label} account ${option.name}. It syncs with that account."
+}
+
+@Composable
+private fun AccountChip(option: AccountOption, selected: Boolean, onClick: () -> Unit) {
+    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (option.isLocal) option.label else option.label + " (" + option.name.orEmpty() + ")",
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = fg,
+            maxLines = 1
+        )
     }
 }
 

@@ -1,5 +1,55 @@
 # Changelog
 
+## 2.4.0 - silent voicemail without root, voice models, new dialer layout, Contacts polish
+
+- **Ashu Contacts size (37 MB -> a few MB):** the 37 MB came from `classes.dex` = 32 MB, i.e. the whole `material-icons-extended`
+  library (only 3 icons of it were used) with R8 switched off. The library is gone (the 3 icons are drawn in `ContactIcons.kt`), R8 +
+  resource shrinking stay on, CI prints the Contacts APK size, warns above 15 MB, and rebuilds without shrinking if R8 ever fails.
+- **Build fix:** `ShizukuMessageRecorder` used two capture properties the app module could not see in CI
+  (`soundFramesCaptured`, `lastFrameBytes`) and the release build stopped there. It now uses only the long-standing capture API.
+- **Dialer suggestions:** the contact panel no longer runs edge to edge (the avatar and the call button were cut at the screen
+  edges) and it appears with a fade + small zoom instead of sliding up from the bottom.
+- **Call recording setup with the module:** when the module is flashed but not usable, the page says why (not detected /
+  switched off in the module's Web UI / reboot needed) instead of only asking for Shizuku.
+- **Module Web UI:** new dark, card based design with a bottom tab bar (Configuration / Advanced).
+
+- **Voicemail works SILENTLY without root (Shizuku).** The greeting plays on the loudspeaker so the caller hears it; then the
+  phone drops to the earpiece at the lowest volume with the microphone off, and the caller's voice is recorded straight from the
+  call (Shizuku, or the module when it is installed). You no longer hear the caller. If a silent capture does not work on a phone,
+  the message is recorded through the loudspeaker as before, so it is never lost. The machine now answers whenever a silent way
+  to record exists, even if "Basic loudspeaker mode" is off.
+- **The normal call recorder stays out of a call the answering machine has answered** (two captures of one call could break each
+  other); it records as usual the moment you pick up.
+- **New voicemail call screen:** a "Voicemail recording..." chip with a blinking dot at the top, a steady count-up timer (it no
+  longer jumps back), a live sound wave plus a thin progress line that only moves forward, a line that says whether the phone is
+  silent, and two different buttons: a green **Accept call** and a red outlined **Decline**. Picking up gives you the call volume
+  back at once and the call is recorded like any other call.
+- Longest message is now 2 minutes by default (it was 1 minute; a phone that still has the old default gets the new one once).
+- **Voices:** the man's voice works now (Google voices carry no "male" in their name; the app knows the Google / Samsung voice
+  codes). New **Voice models** (Deep man, Calm man, Clear man, Young man, Newsreader, Warm / Clear / Bright / Calm woman,
+  Newsreader (woman), Robot) - tap one to use and hear it. Greeting text written in Hindi (Devanagari) is read by a Hindi voice.
+- **Call recording setup** shows the real state: when recording works through the module, the Shizuku steps show as done
+  ("not needed") and the header says "Ready to record". Shizuku detection also checks every package name Shizuku ships under.
+- **Full-screen dialer:** the typed number is at the TOP, the keys sit right under it (a little higher), the suggestions use the
+  room below the call button. A long number now shrinks to fit instead of being cut at the left / right edge.
+- **Search:** the typed part of a name is always clearly coloured (a vivid orange on grey / black themes).
+- **Opening animation + sound:** the first onboarding page now has a short, loud entrance (logo hit, shock rings, sparks, a quick
+  shake, a thump, letter-by-letter title) with a synthesized boom. Silent / vibrate mode and "Animation speed: Off" stay silent.
+- **Fix (Xiaomi HyperOS / MIUI): an incoming call vibrated only once and its notification arrived silently, without popping up.**
+  Two causes, two fixes. (1) The incoming-call notification channel was completely silent, and HyperOS files such a channel under
+  "Silent notifications" (no pop-up, no sound). It is now a NEW channel (`incoming_call_channel_v2`; the old one is removed) with
+  a silent 0.25 s sound and a 1 ms vibration: nobody can hear or feel them, but the phone treats the call as an urgent alert and
+  pops it up. (2) New `IncomingRinger`: 1.5 s after a call starts ringing it asks the audio system whether a ringtone is really
+  playing. If it is, it does nothing (a normal phone never rings twice). If it is not, the app rings by itself - the phone's
+  ringtone on a loop and the call's vibration pattern repeating - until the call is answered or ends, or a volume / power button
+  is pressed. It obeys silent mode (nothing), vibrate mode (vibration only) and Do Not Disturb (nothing).
+  If the pop-up still does not show on a phone: Settings > Apps > Ashu Phone > Notifications > Incoming calls > turn on
+  "Floating notifications" and "Lock screen".
+- **Ashu Contacts 1.1.0:** the launcher name is just "Contacts"; a new icon (with a themed icon for Android 13+); a much smaller APK
+  (R8 + resource shrinking); the New contact page opens like a box growing out of the + button; a "Save to" choice (Google
+  account or this phone only) with a message that says whether the contact syncs and is backed up; **Copy contact** and
+  **Copy number**; "Already saved as ..." while you type a number; "Saved in ..." on the contact page.
+
 ## Unreleased - system-mode module, real voicemail, call recording without Shizuku, Ashu Contacts
 
 - **New: `module/` - flashable Magisk / KernelSU / APatch module with a Web UI** (built by GitHub Actions, attached to every

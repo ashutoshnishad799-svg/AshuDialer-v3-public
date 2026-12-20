@@ -12,8 +12,8 @@ android {
         applicationId = "com.ashudialer.contacts"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         vectorDrawables { useSupportLibrary = true }
         resourceConfigurations += listOf("en")
     }
@@ -38,8 +38,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // Small APK: R8 removes every unused class (most of the icon pack and Compose) and the resource shrinker drops
+            // everything nothing refers to. This app has no reflection of its own, so nothing needs to be kept by hand.
+            isMinifyEnabled = !project.hasProperty("contactsNoMinify")
+            isShrinkResources = !project.hasProperty("contactsNoMinify")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (signingConfigs.getByName("release").storeFile?.exists() == true) {
                 signingConfigs.getByName("release")
             } else {
@@ -67,6 +70,11 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            // Build metadata and a debugging helper that nothing reads at run time: a few hundred KB less.
+            excludes += "DebugProbesKt.bin"
+            excludes += "/kotlin/**"
+            excludes += "/META-INF/*.version"
+            excludes += "/META-INF/*.kotlin_module"
         }
     }
 }
@@ -81,7 +89,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
+    // The core icon pack (Add, Call, Close, ...) is small. The "extended" pack is ~30 MB and is NOT used any more: the three icons
+    // that were only in it are drawn in ContactIcons.kt.
+    implementation("androidx.compose.material:material-icons-core")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }

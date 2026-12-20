@@ -26,7 +26,9 @@ import com.ashudialer.app.R
 
 object CallNotificationHelper {
 
-    const val CHANNEL_ID = "incoming_call_channel"
+    /** Version 2 of the channel (see [buildIncomingChannel]); the first version, [LEGACY_CHANNEL_ID], was fully silent. */
+    const val CHANNEL_ID = "incoming_call_channel_v2"
+    const val LEGACY_CHANNEL_ID = "incoming_call_channel"
     private const val NOTIFICATION_ID = 7001
 
     private var lastCallerName: String = ""
@@ -95,22 +97,37 @@ object CallNotificationHelper {
         return com.ashudialer.app.ui.theme.paletteById(resolvedId).isDark
     }
 
+    /**
+     * The incoming-call channel. It has to look "alerting" to the phone: Xiaomi HyperOS / MIUI (and some other skins) file a
+     * channel that makes no sound and no vibration under "Silent notifications", which are NOT shown as a pop-up and stay quiet -
+     * the "call notification arrives but does not show" bug. So this channel carries a silent 0.25 s sound and a 1 ms vibration:
+     * nobody can hear or feel them (the ringtone and the ring vibration come from the phone itself, or from [IncomingRinger]
+     * when it does not ring), but they make the phone treat the notification as an urgent one that pops up on screen.
+     */
+    fun buildIncomingChannel(context: Context): NotificationChannel {
+        val silentSound = android.net.Uri.parse("android.resource://" + context.packageName + "/" + R.raw.silent_ring)
+        val soundAttributes = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        return NotificationChannel(CHANNEL_ID, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Shows the incoming call screen and pops up on top of other apps"
+            setSound(silentSound, soundAttributes)
+            enableVibration(true)
+            setVibrationPattern(longArrayOf(0L, 1L))
+            setBypassDnd(true)
+            setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+    }
+
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = context.getSystemService(NotificationManager::class.java)
-
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        // Android never lets an app change a channel that already exists, so the silent first version is replaced by a new id.
+        if (manager.getNotificationChannel(LEGACY_CHANNEL_ID) != null) manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Incoming calls",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Shows the full-screen incoming call UI"
-                setSound(null, null)
-                enableVibration(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            }
-            manager.createNotificationChannel(channel)
+            manager.createNotificationChannel(buildIncomingChannel(context))
         }
     }
 

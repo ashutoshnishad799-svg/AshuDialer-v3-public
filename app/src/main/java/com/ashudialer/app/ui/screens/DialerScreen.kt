@@ -176,6 +176,9 @@ fun DialerScreen(
     // v2.0.1 Personalize > Dialer: "classic" | "compact" | "glass", and edge-to-edge contact suggestions
     layoutStyle: String = "classic",
     wideSuggestions: Boolean = true,
+    // Full-screen dialer: show the typed number at the TOP, with the keys right under it (the room left over goes to the
+    // suggestions below the call button). Off = the classic bottom-anchored layout of the Dialer tab.
+    numberOnTop: Boolean = false,
     // v5: 0..1 while the floating dialer window is opening (1 = a normal page). The suggestions, the number, every key and
     // the call button fade and rise in one after another, which is what makes the window feel assembled, not just scaled.
     entranceProgress: () -> Float = { 1f },
@@ -470,6 +473,13 @@ fun DialerScreen(
             animationSpec = tween(140, easing = FastOutSlowInEasing),
             label = "number-font"
         )
+        // 1 = the normal size; below 1 when the number would otherwise be wider than the screen (see onTextLayout below).
+        var numberFit by remember { mutableFloatStateOf(1f) }
+        var lastNumberLength by remember { mutableIntStateOf(0) }
+        LaunchedEffect(number.length) {
+            if (number.length < lastNumberLength) numberFit = 1f
+            lastNumberLength = number.length
+        }
 
     Column(
         modifier = Modifier
@@ -490,17 +500,21 @@ fun DialerScreen(
         // Leftover height on tall phones: empty space ABOVE the suggestions, so everything below it sits at the bottom
         // within thumb reach. It is 0 when the screen is fully used, and constant for a given screen (it never changes
         // while typing), so the "dialpad jumps" fixes are unaffected.
-        if (topSpacerF > 0f) Spacer(Modifier.height(topSpacerF.dp))
+        if (!numberOnTop && topSpacerF > 0f) Spacer(Modifier.height(topSpacerF.dp))
 
+        val suggestionsZone: @Composable () -> Unit = {
         // Contact suggestions + the "Add to Contacts" / "Paste" chips. Bottom-aligned, so everything sits right on top of
         // the number and grows upward; the zone itself is a fixed height, so nothing below it ever moves.
         Box(
             Modifier.fillMaxWidth().height(matchZoneH).staggerEntrance(entranceProgress, 0.08f),
-            contentAlignment = Alignment.BottomCenter
+            contentAlignment = if (numberOnTop) Alignment.TopCenter else Alignment.BottomCenter
         ) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = shownMatches.isNotEmpty(),
-                enter = fadeIn(animationSpec = tween(160)) + slideInVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) { it / 8 },
+                enter = fadeIn(animationSpec = tween(160)) + androidx.compose.animation.scaleIn(
+                    initialScale = 0.96f,
+                    animationSpec = tween(200, easing = FastOutSlowInEasing)
+                ),
                 exit = fadeOut(animationSpec = tween(120)),
                 modifier = Modifier.fillMaxWidth().heightIn(max = matchZoneH)
             ) {
@@ -516,7 +530,7 @@ fun DialerScreen(
                 )
             }
             Row(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                modifier = Modifier.align(if (numberOnTop) Alignment.TopCenter else Alignment.BottomCenter).padding(top = if (numberOnTop) 8.dp else 0.dp, bottom = if (numberOnTop) 0.dp else 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -561,6 +575,8 @@ fun DialerScreen(
             }
         }
 
+        }
+        val numberZone: @Composable () -> Unit = {
         // The typed number: fixed height, centred, directly above the keys. A tap puts the cursor there (to fix a wrong
         // digit in the middle); a long press opens Copy / Paste / Clear. The cursor only shows while it is NOT at the end.
         Box(
@@ -576,7 +592,6 @@ fun DialerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
-                    .clip(RoundedCornerShape(14.dp))
                     .pointerInput(Unit) {
                         detectTapGestures(
                             onLongPress = { numberMenuOpen = true },
@@ -596,14 +611,24 @@ fun DialerScreen(
             ) {
                 Text(
                     text = number,
-                    fontSize = numberFont.sp,
+                    fontSize = (numberFont * numberFit).sp,
                     fontWeight = FontWeight.Light,
                     color = palette.textPrimary,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     softWrap = false,
-                    overflow = TextOverflow.Clip,
-                    onTextLayout = { numberLayout = it },
+                    overflow = TextOverflow.Visible,
+                    onTextLayout = { layout ->
+                        numberLayout = layout
+                        // A number wider than the screen (a long number, a big system font) shrinks to fit instead of being
+                        // cut off at the left / right edge.
+                        if (layout.didOverflowWidth) {
+                            val natural = layout.multiParagraph.maxIntrinsicWidth
+                            val room = layout.size.width.toFloat()
+                            val factor = if (natural > 0f && room > 0f) (room / natural) * 0.97f else 0.9f
+                            numberFit = (numberFit * factor.coerceIn(0.5f, 0.98f)).coerceAtLeast(0.4f)
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .drawWithContent {
@@ -648,6 +673,8 @@ fun DialerScreen(
             }
         }
 
+        }
+        val keysZone: @Composable () -> Unit = {
         val keyVerticalPadding = 0.dp
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -779,6 +806,18 @@ fun DialerScreen(
                 }
             }
         }
+        }
+        if (numberOnTop) {
+            // Full-screen dialer: the typed number is at the very top, the keys come right under it, and the contact
+            // suggestions use the room that is left below the call button.
+            numberZone()
+            keysZone()
+            suggestionsZone()
+        } else {
+            suggestionsZone()
+            numberZone()
+            keysZone()
+        }
     }
     }
 }
@@ -822,7 +861,8 @@ private fun MatchedContactsList(
     }
     LazyColumn(
         modifier = Modifier
-            .then(if (wide) Modifier.bleedHorizontally(bleed) else Modifier)
+            // v2.4: never edge to edge. The panel keeps the screen's side margin, so the avatar on the left and the call
+            // button on the right are fully inside the screen (they were cut at the edges before).
             .fillMaxWidth()
             .heightIn(max = 340.dp)
             // v2.3: THE FIX for "the suggestions at the top look cut off" - the list was as tall as the room it was given, which
@@ -868,7 +908,7 @@ private fun MatchedContactRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onCall)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Avatar gets its own tap target (opens the contact/number detail

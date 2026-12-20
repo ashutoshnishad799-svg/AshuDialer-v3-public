@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#000000">
   <title>Ashu Dialer - System Mode</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -17,56 +18,68 @@
   </header>
 
   <main>
-    <section id="hero" class="hero hero-wait">
-      <div class="hero-icon" id="heroIcon">&#8230;</div>
-      <div class="hero-text">
-        <h2 id="heroTitle">Checking...</h2>
-        <p id="heroText">Reading the phone's state.</p>
-      </div>
-    </section>
+    <!-- ============ Configuration ============ -->
+    <div class="tab" id="tab-config">
+      <section id="hero" class="hero hero-wait">
+        <div class="hero-text">
+          <h2 id="heroTitle">Checking...</h2>
+          <p id="heroText">Reading the phone's state.</p>
+        </div>
+        <div class="hero-icon" id="heroIcon">&#8230;</div>
+      </section>
 
-    <section id="notKsu" class="note hidden">
-      <b>Preview mode.</b> This page needs to run inside KernelSU, MMRL or WebUI X to talk to your phone. What you see below is sample data.
-    </section>
+      <section id="notKsu" class="note hidden">
+        <b>Preview mode.</b> This page needs to run inside KernelSU, MMRL or WebUI X to talk to your phone. What you see below is sample data.
+      </section>
 
-    <section class="card">
-      <h2>Status</h2>
-      <ul id="checklist" class="checklist"></ul>
-    </section>
+      <h3 class="section-label">Status</h3>
+      <section class="card">
+        <ul id="checklist" class="checklist"></ul>
+      </section>
 
-    <section class="card">
-      <h2>Features</h2>
-      <p class="hint">These switches are read by the app. A switch that is off makes the app behave like a normal install for that feature.</p>
-      <div id="switches"></div>
-    </section>
+      <h3 class="section-label">Features</h3>
+      <section class="card">
+        <p class="hint">These switches are read by the app. A switch that is off makes the app behave like a normal install for that feature.</p>
+        <div id="switches"></div>
+      </section>
+    </div>
 
-    <section class="card">
-      <h2>Actions</h2>
-      <div class="grid">
-        <button class="btn primary" id="btnApply">Apply &amp; repair</button>
-        <button class="btn" id="btnOpenDialer">Open Ashu Dialer</button>
-        <button class="btn" id="btnOpenContacts">Open Ashu Contacts</button>
-        <button class="btn danger" id="btnReboot">Reboot</button>
-      </div>
-      <pre id="actionOut" class="log small hidden"></pre>
-    </section>
+    <!-- ============ Advanced ============ -->
+    <div class="tab hidden" id="tab-advanced">
+      <h3 class="section-label">Actions</h3>
+      <section class="card">
+        <div class="grid">
+          <button class="btn primary" id="btnApply">Apply &amp; repair</button>
+          <button class="btn" id="btnOpenDialer">Open Ashu Dialer</button>
+          <button class="btn" id="btnOpenContacts">Open Ashu Contacts</button>
+          <button class="btn danger" id="btnReboot">Reboot</button>
+        </div>
+        <pre id="actionOut" class="log small hidden"></pre>
+      </section>
 
-    <section class="card">
-      <h2>Diagnostics</h2>
-      <p class="hint">If the greeting is not heard by the caller, or a recording is silent, press <b>Collect log</b> and send me the text.</p>
-      <div class="grid">
-        <button class="btn" id="btnLog">Collect log</button>
-        <button class="btn" id="btnCopy">Copy</button>
-      </div>
-      <pre id="log" class="log hidden"></pre>
-    </section>
+      <h3 class="section-label">Diagnostics</h3>
+      <section class="card">
+        <p class="hint">If the greeting is not heard by the caller, or a recording is silent, press <b>Collect log</b> and send me the text.</p>
+        <div class="grid">
+          <button class="btn" id="btnLog">Collect log</button>
+          <button class="btn" id="btnCopy">Copy</button>
+        </div>
+        <pre id="log" class="log hidden"></pre>
+      </section>
+    </div>
 
     <footer>
       <p>Module <span id="modVersion">-</span> &middot; Android <span id="andVersion">-</span> &middot; <span id="deviceName">-</span></p>
     </footer>
   </main>
 
+  <nav class="tabbar" aria-label="Sections">
+    <button class="tabbtn active" data-target="tab-config"><span class="ti">&#9638;</span><span>Configuration</span></button>
+    <button class="tabbtn" data-target="tab-advanced"><span class="ti">&#8801;</span><span>Advanced</span></button>
+  </nav>
+
   <div id="toast" class="toast" role="status"></div>
   <script src="app.js"></script>
+  <script src="tabs.js"></script>
 </body>
 </html>

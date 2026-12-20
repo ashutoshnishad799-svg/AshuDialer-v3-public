@@ -27,6 +27,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.ashudialer.app.AshuDialerApp
 import com.ashudialer.app.appcalls.PrivilegedAudio
+import com.ashudialer.app.appcalls.recording.CallRecordingCoordinator
 import com.ashudialer.app.data.VoicemailConfig
 import com.ashudialer.app.data.VoicemailMessage
 import com.ashudialer.app.data.VoicemailRepository
@@ -59,8 +60,10 @@ private const val VM_TAG = "VoicemailEngine"
  * The person can also tap "Pick up" on the call screen while the machine is talking: the machine stops and it is an
  * ordinary call from then on ([takeOver]).
  *
- * Android has no way to feed sound straight into a phone call, so the greeting goes out through the LOUDSPEAKER and the
- * phone's own microphone carries it to the caller; the caller's voice is recorded the same way, from the loudspeaker.
+ * Without the module there is no way to feed sound straight into a phone call, so the greeting goes out through the
+ * LOUDSPEAKER and the phone's own microphone carries it to the caller. The caller's voice is then recorded SILENTLY when the
+ * module or Shizuku (no root needed) is available - the phone drops back to the earpiece at the lowest volume and the person
+ * hears nothing - and from the loudspeaker (the person hears it) only when neither is there.
  */
 object VoicemailEngine {
 
@@ -78,9 +81,25 @@ object VoicemailEngine {
      */
     enum class AudioMode { REAL, BASIC, NONE }
 
+    /**
+     * How the caller's voice is recorded:
+     *  - MODULE: straight from the call stream with the module's permission (silent).
+     *  - SHIZUKU: straight from the call with Shizuku's help, no root needed (silent).
+     *  - MIC: through the microphone from the loudspeaker (the person hears the caller).
+     */
+    enum class Capture { MIC, MODULE, SHIZUKU }
+
+    /** The best way available right now to record the caller's voice. */
+    fun pickCapture(context: Context): Capture = when {
+        PrivilegedAudio.moduleActive(context) -> Capture.MODULE
+        ShizukuMessageRecorder.ready(context) -> Capture.SHIZUKU
+        else -> Capture.MIC
+    }
+
     fun resolveMode(context: Context, config: VoicemailConfig = VoicemailSettings.get(context).current()): AudioMode = when {
         PrivilegedAudio.canAnswerForReal(context) -> AudioMode.REAL
-        config.allowSpeakerMode -> AudioMode.BASIC
+        // A silent way to record the caller exists (module or Shizuku): the machine may answer without the loudspeaker switch.
+        config.allowSpeakerMode || pickCapture(context) != Capture.MIC -> AudioMode.BASIC
         else -> AudioMode.NONE
     }
 
@@ -94,11 +113,21 @@ object VoicemailEngine {
         val level: Int = 0,
         val callerName: String = "",
         val callerNumber: String = "",
-        val mode: AudioMode = AudioMode.BASIC
+        val mode: AudioMode = AudioMode.BASIC,
+        /** How the caller's voice is being recorded (the screen says whether the phone stays silent). */
+        val capture: Capture = Capture.MIC,
+        /** SystemClock.elapsedRealtime() when the caller's message began; 0 before that. The screen counts time from it. */
+        val recordingStartedAt: Long = 0L
     )
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
+
+    init {
+        // The normal call recorder stays out of a call the machine has answered (a second capture of the same call can break the
+        // first). It is free to record as soon as the person picks up.
+        CallRecordingCoordinator.voicemailBusyCheck = { _state.value.active }
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private val lock = Any()
@@ -195,6 +224,8 @@ object VoicemailEngine {
             return
         }
         s.takeOver = true
+        // The call volume goes back right now (not when the machine's thread notices), so the person hears the caller at once.
+        s.restoreAudio()
         main.post {
             val service = PixelInCallService.instance
             runCatching { service?.setAudioRoute(CallAudioState.ROUTE_WIRED_OR_EARPIECE) }
@@ -265,7 +296,8 @@ object VoicemailEngine {
             maxMs = config.maxMessageSeconds * 1000L,
             callerName = name,
             callerNumber = number,
-            mode = mode
+            mode = mode,
+            capture = if (mode == AudioMode.REAL) Capture.MODULE else pickCapture(ctx)
         )
         try {
             call.answer(VideoProfile.STATE_AUDIO_ONLY)
@@ -312,7 +344,8 @@ object VoicemailEngine {
             maxMs = config.maxMessageSeconds * 1000L,
             callerName = name,
             callerNumber = number,
-            mode = mode
+            mode = mode,
+            capture = if (mode == AudioMode.REAL) Capture.MODULE else pickCapture(ctx)
         )
         VoicemailService.start(ctx)
         s.start()
@@ -372,7 +405,15 @@ object VoicemailEngine {
     // ------------------------------------------------------------------------------------------------------------
 
     internal fun setPhase(phase: Phase) {
-        _state.value = _state.value.copy(phase = phase)
+        val now = _state.value
+        _state.value = now.copy(
+            phase = phase,
+            recordingStartedAt = if (phase == Phase.RECORDING) SystemClock.elapsedRealtime() else now.recordingStartedAt
+        )
+    }
+
+    internal fun setCapture(capture: Capture) {
+        _state.value = _state.value.copy(capture = capture)
     }
 
     internal fun onLevel(level: Int, elapsedMs: Long) {
@@ -418,8 +459,10 @@ object VoicemailEngine {
         if (file != null && result != null) {
             val worthKeeping = result.ok && result.durationMs >= 1_500L && (result.voiceHeard || result.peak >= 3_000)
             if (worthKeeping) {
-                VoiceRecorder.normalize(file)
-                val length = VoiceRecorder.durationMs(file).takeIf { it > 0L } ?: result.durationMs
+                // Only a .wav can be levelled / measured by its size; a message captured through Shizuku is an .m4a.
+                val isWav = file.name.endsWith(".wav", ignoreCase = true)
+                if (isWav) VoiceRecorder.normalize(file)
+                val length = (if (isWav) VoiceRecorder.durationMs(file) else 0L).takeIf { it > 0L } ?: result.durationMs
                 val message = VoicemailMessage(
                     id = System.currentTimeMillis(),
                     number = s.number,
@@ -605,6 +648,7 @@ internal class VoicemailSession(
      * are played INTO the call, and the caller's voice is recorded straight from the call stream.
      */
     private fun bodyReal() {
+        VoicemailEngine.setCapture(VoicemailEngine.Capture.MODULE)
         val audio = ctx.getSystemService(AudioManager::class.java)
         if (audio != null) {
             savedVolume = runCatching { audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL) }.getOrDefault(-1)
@@ -662,14 +706,17 @@ internal class VoicemailSession(
         }
     }
 
-    /**
-     * BASIC MODE (no module): loudspeaker on, microphone un-muted, call volume up. The greeting reaches the caller through the
-     * phone's own microphone, and the caller's voice reaches our recording through the loudspeaker (so the person hears it).
-     */
-    private fun bodyBasic() {
-        val audio = ctx.getSystemService(AudioManager::class.java)
+    /** The Shizuku capture being started on a helper thread, so the greeting does not have to wait for it. */
+    private class Arming(val recorder: ShizukuMessageRecorder, val file: File) {
+        val done = CountDownLatch(1)
+
+        @Volatile
+        var ok = false
+    }
+
+    /** Loudspeaker on, microphone on, call volume at the top: the caller hears the greeting through the phone's own microphone. */
+    private fun goLoud(audio: AudioManager?) {
         if (audio != null) {
-            savedVolume = runCatching { audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL) }.getOrDefault(-1)
             runCatching {
                 audio.setStreamVolume(
                     AudioManager.STREAM_VOICE_CALL,
@@ -683,54 +730,167 @@ internal class VoicemailSession(
             runCatching { service?.requestMuted(false) }
             runCatching { service?.setAudioRoute(CallAudioState.ROUTE_SPEAKER) }
         }
-        val speakerDeadline = SystemClock.elapsedRealtime() + 2_000L
-        while (SystemClock.elapsedRealtime() < speakerDeadline && !stopped()) {
-            if (PixelInCallService.callAudioState?.route == CallAudioState.ROUTE_SPEAKER) break
-            Thread.sleep(80L)
-        }
-        // A moment for the audio path to settle, so the caller hears the greeting from its very first word.
-        if (!pause(1_300L)) return
+    }
 
-        // 1. the greeting
-        VoicemailEngine.setPhase(VoicemailEngine.Phase.GREETING)
+    /** Back to the earpiece at the lowest volume with the microphone off: the person hears nothing from the call. */
+    private fun goQuiet(audio: AudioManager?) {
+        if (audio != null) {
+            val lowest = runCatching { audio.getStreamMinVolume(AudioManager.STREAM_VOICE_CALL) }.getOrDefault(1)
+            runCatching { audio.setStreamVolume(AudioManager.STREAM_VOICE_CALL, lowest, 0) }
+        }
+        Handler(Looper.getMainLooper()).post {
+            val service = PixelInCallService.instance
+            runCatching { service?.setAudioRoute(CallAudioState.ROUTE_WIRED_OR_EARPIECE) }
+            runCatching { service?.requestMuted(true) }
+        }
+    }
+
+    /**
+     * BASIC MODE (no module). The greeting goes out on the LOUDSPEAKER (call volume up, microphone on) and the phone's own
+     * microphone carries it to the caller. The caller's message is then recorded:
+     *  - SILENTLY when the module or Shizuku (no root needed) can capture the call: the phone drops back to the earpiece at the
+     *    lowest volume with the microphone off, so the person hears nothing;
+     *  - through the microphone from the loudspeaker otherwise (the person hears the caller), or when a silent capture did not
+     *    work, so a message is never lost.
+     */
+    private fun bodyBasic() {
         val repo = VoicemailRepository.get(ctx)
-        var played = false
-        val library = if (config.greetingMode == VoicemailConfig.GREETING_RECORDED) repo.findGreeting(config.greetingId) else null
-        if (library != null) {
-            played = VoicemailAudio.playFile(ctx, repo.greetingFileFor(library), VoicemailAudio.USAGE_IN_CALL) { stopped() }
+        val capture = VoicemailEngine.pickCapture(ctx)
+        VoicemailEngine.setCapture(capture)
+
+        val audio = ctx.getSystemService(AudioManager::class.java)
+        if (audio != null) {
+            savedVolume = runCatching { audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL) }.getOrDefault(-1)
         }
-        if (!played && !stopped()) {
-            played = VoicemailAudio.speak(ctx, config, VoicemailAudio.USAGE_IN_CALL) { stopped() }
-            if (!played && !stopped()) {
-                problem = "No voice could read the greeting. Install Google Speech Services (text-to-speech) or record your own greeting."
+        goLoud(audio)
+
+        // Shizuku: the capture is started now (paused) on its own thread, so it is ready the moment the beep ends.
+        var arming: Arming? = null
+        if (capture == VoicemailEngine.Capture.SHIZUKU) {
+            val base = repo.newMessageFile()
+            val m4a = File(base.parentFile, base.nameWithoutExtension + ShizukuMessageRecorder.EXTENSION)
+            val armed = Arming(ShizukuMessageRecorder(ctx), m4a)
+            arming = armed
+            Thread({
+                try {
+                    armed.ok = armed.recorder.arm(m4a)
+                } catch (e: Throwable) {
+                    Log.w(VM_TAG, "Shizuku could not be started for the message", e)
+                } finally {
+                    armed.done.countDown()
+                }
+            }, "AshuVoicemailArm").start()
+        }
+
+        try {
+            val speakerDeadline = SystemClock.elapsedRealtime() + 2_000L
+            while (SystemClock.elapsedRealtime() < speakerDeadline && !stopped()) {
+                if (PixelInCallService.callAudioState?.route == CallAudioState.ROUTE_SPEAKER) break
+                Thread.sleep(80L)
             }
-        }
-        if (stopped()) return
+            // A moment for the audio path to settle, so the caller hears the greeting from its very first word.
+            if (!pause(1_300L)) return
 
-        // 2. the beep
-        VoicemailAudio.beep(AudioManager.STREAM_VOICE_CALL) { stopped() }
-        if (stopped()) return
+            // 1. the greeting
+            VoicemailEngine.setPhase(VoicemailEngine.Phase.GREETING)
+            var played = false
+            val library = if (config.greetingMode == VoicemailConfig.GREETING_RECORDED) repo.findGreeting(config.greetingId) else null
+            if (library != null) {
+                played = VoicemailAudio.playFile(ctx, repo.greetingFileFor(library), VoicemailAudio.USAGE_IN_CALL) { stopped() }
+            }
+            if (!played && !stopped()) {
+                played = VoicemailAudio.speak(ctx, config, VoicemailAudio.USAGE_IN_CALL) { stopped() }
+                if (!played && !stopped()) {
+                    problem = "No voice could read the greeting. Install Google Speech Services (text-to-speech) or record your own greeting."
+                }
+            }
+            if (stopped()) return
 
-        // 3. the caller's message
-        VoicemailEngine.setPhase(VoicemailEngine.Phase.RECORDING)
-        val out = repo.newMessageFile()
-        recordedFile = out
-        val rules = VoiceRecorder.Rules(
-            maxMs = config.maxMessageSeconds * 1000L,
-            giveUpIfNoVoiceMs = 12_000L,
-            endAfterQuietMs = 6_000L,
-            detectBlockedMic = true
-        )
-        val startedAt = SystemClock.elapsedRealtime()
-        recordResult = VoiceRecorder(ctx).record(out, rules, { stopped() }) { level ->
-            VoicemailEngine.onLevel(level, SystemClock.elapsedRealtime() - startedAt)
+            // 2. the beep
+            VoicemailAudio.beep(AudioManager.STREAM_VOICE_CALL) { stopped() }
+            if (stopped()) return
+
+            // 3. the caller's message
+            val rules = VoiceRecorder.Rules(
+                maxMs = config.maxMessageSeconds * 1000L,
+                giveUpIfNoVoiceMs = 12_000L,
+                endAfterQuietMs = 6_000L,
+                detectBlockedMic = true
+            )
+
+            // The loudspeaker + microphone way. Used when nothing silent is available, and as the safety net when it failed.
+            fun byMicrophone() {
+                goLoud(audio)
+                VoicemailEngine.setCapture(VoicemailEngine.Capture.MIC)
+                VoicemailEngine.setPhase(VoicemailEngine.Phase.RECORDING)
+                val out = repo.newMessageFile()
+                recordedFile = out
+                val startedAt = SystemClock.elapsedRealtime()
+                recordResult = VoiceRecorder(ctx).record(out, rules, { stopped() }) { level ->
+                    VoicemailEngine.onLevel(level, SystemClock.elapsedRealtime() - startedAt)
+                }
+            }
+
+            when (capture) {
+                VoicemailEngine.Capture.MODULE -> {
+                    goQuiet(audio)
+                    VoicemailEngine.setPhase(VoicemailEngine.Phase.RECORDING)
+                    val out = repo.newMessageFile()
+                    recordedFile = out
+                    val startedAt = SystemClock.elapsedRealtime()
+                    val result = VoiceRecorder(ctx).record(out, rules, { stopped() }, VoiceRecorder.PRIVILEGED_SOURCES) { level ->
+                        VoicemailEngine.onLevel(level, SystemClock.elapsedRealtime() - startedAt)
+                    }
+                    if (result.ok || stopped()) {
+                        recordResult = result
+                    } else {
+                        Log.w(VM_TAG, "The silent capture did not work (${result.problem}); using the loudspeaker instead")
+                        runCatching { out.delete() }
+                        byMicrophone()
+                    }
+                }
+                VoicemailEngine.Capture.SHIZUKU -> {
+                    val armed = arming
+                    val ready = armed != null && armed.done.await(8, TimeUnit.SECONDS) && armed.ok
+                    if (armed != null && ready) {
+                        goQuiet(audio)
+                        VoicemailEngine.setPhase(VoicemailEngine.Phase.RECORDING)
+                        recordedFile = armed.file
+                        val startedAt = SystemClock.elapsedRealtime()
+                        val result = armed.recorder.record(rules, { stopped() }) { level ->
+                            VoicemailEngine.onLevel(level, SystemClock.elapsedRealtime() - startedAt)
+                        }
+                        if (result.ok || stopped()) {
+                            recordResult = result
+                        } else {
+                            Log.w(VM_TAG, "Shizuku could not capture the call (${result.problem}); using the loudspeaker instead")
+                            runCatching { armed.file.delete() }
+                            byMicrophone()
+                        }
+                    } else {
+                        Log.w(VM_TAG, "Shizuku was not ready in time; using the loudspeaker instead")
+                        byMicrophone()
+                    }
+                }
+                else -> byMicrophone()
+            }
+        } finally {
+            val armed = arming
+            if (armed != null) {
+                // The machine can stop (caller hung up, person picked up) while Shizuku is still starting: let that finish, then close.
+                armed.done.await(13, TimeUnit.SECONDS)
+                armed.recorder.release()
+                if (recordedFile?.absolutePath != armed.file.absolutePath) runCatching { armed.file.delete() }
+            }
         }
     }
 
     /** Puts the call volume back the way the person had it. */
+    @Synchronized
     fun restoreAudio() {
         if (savedVolume < 0) return
         val audio = ctx.getSystemService(AudioManager::class.java)
         runCatching { audio?.setStreamVolume(AudioManager.STREAM_VOICE_CALL, savedVolume, 0) }
+        savedVolume = -1
     }
 }

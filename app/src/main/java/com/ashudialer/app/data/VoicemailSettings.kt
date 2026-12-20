@@ -42,8 +42,10 @@ data class VoicemailConfig(
     val greetingMode: String = VoicemailConfig.GREETING_VOICE,
     val voiceGender: String = VoicemailConfig.VOICE_FEMALE,
     val voiceName: String = "",
+    /** A ready-made voice model (see VoicemailAudio.PRESETS), "" = none. Ignored when [voiceName] names an exact voice. */
+    val voicePreset: String = "",
     val greetingText: String = VoicemailConfig.DEFAULT_GREETING,
-    val maxMessageSeconds: Int = 60,
+    val maxMessageSeconds: Int = 120,
     /** The greeting picked from "My greetings" (an imported or recorded voice). Used when [greetingMode] is [GREETING_RECORDED]. */
     val greetingId: String = "",
     /**
@@ -106,6 +108,7 @@ class VoicemailSettings private constructor(context: Context) {
                 .putString(K_MODE, next.greetingMode)
                 .putString(K_GENDER, next.voiceGender)
                 .putString(K_VOICE_NAME, next.voiceName)
+                .putString(K_VOICE_PRESET, next.voicePreset)
                 .putString(K_TEXT, next.greetingText)
                 .putInt(K_MAX_SECONDS, next.maxMessageSeconds)
                 .putString(K_GREETING_ID, next.greetingId)
@@ -134,6 +137,13 @@ class VoicemailSettings private constructor(context: Context) {
 
     private fun read(): VoicemailConfig {
         val d = VoicemailConfig()
+        // The longest message used to be 1 minute. It is 2 minutes now; a phone that still has the old default saved gets the
+        // new one once (anything the person chose themselves is left alone).
+        if (!prefs.getBoolean(K_MAX_DEFAULT_V2, false)) {
+            val edit = prefs.edit().putBoolean(K_MAX_DEFAULT_V2, true)
+            if (prefs.getInt(K_MAX_SECONDS, d.maxMessageSeconds) == 60) edit.putInt(K_MAX_SECONDS, d.maxMessageSeconds)
+            edit.apply()
+        }
         return clean(
             VoicemailConfig(
                 enabled = prefs.getBoolean(K_ENABLED, d.enabled),
@@ -143,6 +153,7 @@ class VoicemailSettings private constructor(context: Context) {
                 greetingMode = prefs.getString(K_MODE, d.greetingMode) ?: d.greetingMode,
                 voiceGender = prefs.getString(K_GENDER, d.voiceGender) ?: d.voiceGender,
                 voiceName = prefs.getString(K_VOICE_NAME, d.voiceName) ?: d.voiceName,
+                voicePreset = prefs.getString(K_VOICE_PRESET, d.voicePreset) ?: d.voicePreset,
                 greetingText = prefs.getString(K_TEXT, d.greetingText) ?: d.greetingText,
                 maxMessageSeconds = prefs.getInt(K_MAX_SECONDS, d.maxMessageSeconds),
                 greetingId = prefs.getString(K_GREETING_ID, d.greetingId) ?: d.greetingId,
@@ -178,6 +189,7 @@ class VoicemailSettings private constructor(context: Context) {
         } else {
             VoicemailConfig.VOICE_FEMALE
         },
+        voicePreset = c.voicePreset.take(40),
         greetingText = c.greetingText.trim().ifEmpty { VoicemailConfig.DEFAULT_GREETING }.take(600)
     )
 
@@ -212,6 +224,8 @@ class VoicemailSettings private constructor(context: Context) {
         private const val K_MODE = "greeting_mode"
         private const val K_GENDER = "voice_gender"
         private const val K_VOICE_NAME = "voice_name"
+        private const val K_VOICE_PRESET = "voice_preset"
+        private const val K_MAX_DEFAULT_V2 = "max_default_v2"
         private const val K_TEXT = "greeting_text"
         private const val K_MAX_SECONDS = "max_message_seconds"
         private const val K_GREETING_ID = "greeting_id"
