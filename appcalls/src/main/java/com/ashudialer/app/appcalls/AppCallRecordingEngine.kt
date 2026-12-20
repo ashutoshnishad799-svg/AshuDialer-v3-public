@@ -69,13 +69,13 @@ class AppCallRecordingEngine(private val context: Context) {
     val framesCaptured: Long
         get() = scrcpyAudioMuxer?.framesWritten ?: 0L
 
-    /** Size of the most recently captured audio frame. */
+    /** Frames written so far that held real sound. */
+    val soundFramesCaptured: Long
+        get() = scrcpyAudioMuxer?.soundFrames ?: 0L
+
+    /** Size of the latest audio frame in bytes (bigger = louder / busier sound). */
     val lastFrameBytes: Int
         get() = scrcpyAudioMuxer?.lastFrameBytes ?: 0
-
-    /** Number of captured frames containing non-silent encoded audio. */
-    val soundFramesCaptured: Long
-        get() = scrcpyAudioMuxer?.soundFramesCaptured ?: 0L
 
     /** True while the pipe reader coroutine is genuinely running (used by the foreground service). */
     val isReading: Boolean
@@ -163,7 +163,9 @@ class AppCallRecordingEngine(private val context: Context) {
                 }
 
                 override fun onAudioPacket(packet: ScrcpyClient.AudioPacket) {
-                    if (isPaused) return
+                    // The codec header always goes through, so an engine that was started paused can begin writing sound the
+                    // moment it is un-paused (see the answering machine).
+                    if (isPaused && !packet.isConfigPacket) return
                     scrcpyAudioMuxer?.writePacket(packet, activeCodec)
                 }
 

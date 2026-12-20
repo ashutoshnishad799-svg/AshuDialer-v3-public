@@ -53,12 +53,13 @@ class ScrcpyAudioMuxer(
     /** Number of audio frames written so far (config packets excluded). */
     val framesWritten: Long get() = mediaFramesSeen
 
-    /** Size of the most recently written audio frame. */
+    /** Frames that held real sound (not the tiny digital-silence frame) so far. */
+    val soundFrames: Long get() = soundFramesSeen
+
+    /** Size in bytes of the most recent audio frame: a rough "how loud is it right now" for a level meter. */
+    @Volatile
     var lastFrameBytes: Int = 0
         private set
-
-    /** Number of frames containing non-silent encoded audio. */
-    val soundFramesCaptured: Long get() = soundFramesSeen
 
     /**
      * True when enough audio has been written to judge AND essentially none of it contained sound.
@@ -145,7 +146,6 @@ class ScrcpyAudioMuxer(
         totalIgnoredGapNanos = 0L
         mediaFramesSeen = 0L
         soundFramesSeen = 0L
-        lastFrameBytes = 0
         AppCallsLogger.d(TAG, "Muxer closed")
     }
 
