@@ -1,14 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The themed (Android 13+) version: the card is solid, the person is cut out of it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FF000000"
-        android:pathData="M54,37m-10.5,0a10.5,10.5 0,1 1,21 0a10.5,10.5 0,1 1,-21 0" />
-    <path android:fillColor="#FF000000"
-        android:pathData="M33,77C33,64.5 42.4,54.5 54,54.5C65.6,54.5 75,64.5 75,77L75,78.5C75,79.9 73.9,81 72.5,81L35.5,81C34.1,81 33,79.9 33,78.5Z" />
-    <path android:fillColor="#FF000000"
-        android:pathData="M81.5,34h2.5a2,2 0,0 1,2 2v5a2,2 0,0 1,-2 2h-2.5z" />
-    <path android:fillColor="#FF000000"
-        android:pathData="M81.5,47h2.5a2,2 0,0 1,2 2v5a2,2 0,0 1,-2 2h-2.5z" />
-    <path android:fillColor="#FF000000"
-        android:pathData="M81.5,60h2.5a2,2 0,0 1,2 2v5a2,2 0,0 1,-2 2h-2.5z" />
+    <path android:fillColor="#FF000000" android:fillType="evenOdd"
+        android:pathData="M36,30h30a8,8 0,0 1,8 8v32a8,8 0,0 1,-8 8H36a8,8 0,0 1,-8 -8V38a8,8 0,0 1,8 -8z M51,47m-7.5,0a7.5,7.5 0,1 1,15 0a7.5,7.5 0,1 1,-15 0 M37,68c0,-7.5 6.3,-12.5 14,-12.5s14,5 14,12.5z" />
+    <path android:fillColor="#FF000000" android:pathData="M74,36h4a2,2 0,0 1,2 2v3a2,2 0,0 1,-2 2h-4z M74,47h4a2,2 0,0 1,2 2v3a2,2 0,0 1,-2 2h-4z M74,58h4a2,2 0,0 1,2 2v3a2,2 0,0 1,-2 2h-4z" />
 </vector>

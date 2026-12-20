@@ -74,8 +74,8 @@ android {
         applicationId = "com.ashudialer.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 23
-        versionName = "2.4.0"
+        versionCode = 24
+        versionName = "2.4.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -130,7 +130,10 @@ android {
         buildConfigField("String", "EXPECTED_CERT_SHA256", "\"${(project.findProperty("ASHU_CERT_SHA256") as String?)?.trim().orEmpty()}\"")
 
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            // v2.4.1: arm64-v8a only. The 32-bit (armeabi-v7a) copy of the WebRTC library was 6.5 MB of the APK; every phone this
+            // app targets (Android 10+, and the system-mode module) is 64-bit. On a 32-bit-only phone the app still installs and
+            // works, only in-app video / voice calling is unavailable (it says so instead of crashing, see VideoCallActivity).
+            abiFilters += listOf("arm64-v8a")
         }
     }
 

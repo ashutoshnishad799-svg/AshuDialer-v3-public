@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.1 - smaller dialer, redrawn Contacts icon
+
+- **Ashu Dialer is about 6.5 MB smaller (arm64-v8a only).** The 32-bit copy of the WebRTC library was the second biggest thing in the
+  APK. On a 32-bit-only phone the app still installs; only in-app video / voice calling is unavailable (it fails the call
+  instead of crashing the app). The Contacts app does not use native code, so it is not affected.
+- **Ashu Contacts icon redrawn:** an address-book card centred in the safe zone (nothing is cut by a round or squircle mask), the
+  person centred on the card, a soft shadow, index tabs attached to the edge, and a matching themed icon for Android 13+.
+
 ## 2.4.0 - silent voicemail without root, voice models, new dialer layout, Contacts polish
 
 - **Ashu Contacts size (37 MB -> a few MB):** the 37 MB came from `classes.dex` = 32 MB, i.e. the whole `material-icons-extended`

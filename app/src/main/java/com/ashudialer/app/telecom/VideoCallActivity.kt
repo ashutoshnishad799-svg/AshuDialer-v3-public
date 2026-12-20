@@ -332,7 +332,14 @@ class VideoCallActivity : ComponentActivity() {
                             }
                         }
                     )
-                    manager.initialize()
+                    try {
+                        manager.initialize()
+                    } catch (e: LinkageError) {
+                        // The WebRTC native library is missing (a 32-bit-only phone): fail the call, do not crash the app.
+                        android.util.Log.e("VideoCall", "WebRTC is not available on this phone", e)
+                        phase = VideoCallPhase.FAILED
+                        return@launch
+                    }
                     callManager = manager
 
                     if (role == ROLE_CALLER) {
