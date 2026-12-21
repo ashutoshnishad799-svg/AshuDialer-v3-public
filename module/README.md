@@ -15,8 +15,8 @@ GitHub Actions builds it with every app build: open the repository's **Releases*
 
 ## Install
 1. Install / update Ashu Dialer normally first (same GitHub build).
-2. Flash `AshuDialer-Module.zip` in Magisk, KernelSU or APatch (KernelSU / APatch also need a mount module such as
-   meta-overlayfs or Mountify).
+2. Flash `AshuDialer-Module.zip` in Magisk, KernelSU or APatch. Nothing else is needed: the module has its own **built-in mount
+   layer** (`ashu_mount.sh`, the overlayfs method of KernelSU's meta-overlayfs), so no meta-overlayfs / Mountify.
 3. Reboot. Open the module's Web UI (or press Action in Magisk) and check that everything is green.
 4. In Ashu Dialer: Voicemail > Setup shows "Module mode: real voicemail".
 

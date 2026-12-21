@@ -39,6 +39,15 @@ asks for Shizuku, it now says exactly why (module not detected / switched off in
 The module has its own Web UI (open it from KernelSU / MMRL / WebUI X): a dark, card based page with **Configuration** (status +
 feature switches) and **Advanced** (repair, open the apps, collect a log) tabs.
 
+## Module: no separate "metamodule" needed
+
+KernelSU 3.x and APatch only place a module's `/system` files when a *metamodule* (meta-overlayfs, Mountify, ...) is installed;
+without one the system apps of a module do not exist, which is why the setup page kept asking for Shizuku. The Ashu module now
+carries its own mount layer: `ashu_mount.sh` overlays only its own directories (`priv-app`, `app`, `etc/permissions`,
+`etc/default-permissions`, `etc/sysconfig`) at boot, with the same ext4-image fallback meta-overlayfs uses, and does nothing for
+files that Magisk or another mount module already placed. The module's Web UI shows the result under **Built-in mount layer**.
+The overlayfs approach follows KernelSU's meta-overlayfs (GPL-3.0); the script is Ashu's own short implementation.
+
 ## What's new in 2.4.0
 
 - Silent voicemail without root (Shizuku), voice models (men and women, Hindi voice for Hindi text), a new voicemail call screen

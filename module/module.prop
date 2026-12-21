@@ -3,4 +3,4 @@ name=Ashu Dialer - System Mode (Recording + Voicemail + Contacts)
 version=v1.0
 versionCode=1
 author=Ashutosh Nishad
-description=Installs Ashu Dialer (and Ashu Contacts) as privileged system apps: call recording without Shizuku, real voicemail (the caller hears your greeting, you hear nothing), all permissions unlocked. Web UI inside KernelSU / MMRL / WebUI X.
+description=Installs Ashu Dialer (and Ashu Contacts) as privileged system apps: call recording without Shizuku, real voicemail (the caller hears your greeting, you hear nothing), all permissions unlocked. Built-in mount layer: no meta-overlayfs or Mountify needed. Web UI inside KernelSU / MMRL / WebUI X.

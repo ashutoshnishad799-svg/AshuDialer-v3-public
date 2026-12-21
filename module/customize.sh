@@ -36,23 +36,11 @@ if [ -f "$MODPATH/verify.sh" ]; then
   sh "$MODPATH/verify.sh" "$MODPATH" || abort "! Module integrity verification failed (the zip is damaged). Download it again."
 fi
 
-# KernelSU / APatch only mount module files when a mount layer (a "metamodule") is installed. Magisk mounts by itself.
-has_mount_layer() {
-  if [ "$KSU" != "true" ] && [ "$APATCH" != "true" ]; then
-    return 0
-  fi
-  for mm in mountify meta-overlayfs meta-hybrid_mount hybrid_mount meta-mm meta-magic_mount-rs; do
-    if [ -d "/data/adb/modules/$mm" ] && [ ! -f "/data/adb/modules/$mm/disable" ] && [ ! -f "/data/adb/modules/$mm/remove" ]; then
-      return 0
-    fi
-  done
-  [ -e "/data/adb/metamodule" ] && return 0
-  return 1
-}
-
-if ! has_mount_layer; then
-  ui_print "! KernelSU / APatch needs a mount module (meta-overlayfs or Mountify) to place system apps."
-  ui_print "! Install one, then flash this module again."
+# KernelSU / APatch only place module files when a mount layer (a "metamodule") is installed. This module brings its own
+# (ashu_mount.sh, the overlayfs method of meta-overlayfs), so no other module is needed. If a metamodule or Magisk already
+# places the files, the built-in layer sees that and does nothing.
+if [ "$KSU" = "true" ] || [ "$APATCH" = "true" ]; then
+  ui_print "- Built-in mount layer: no meta-overlayfs / Mountify needed"
 fi
 
 # Ashu Dialer may already be installed as a normal app. That is fine: the system copy and the installed copy share one
@@ -73,7 +61,7 @@ rm -rf /data/system/package_cache/*/*AshuDialer* \
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 chcon -R u:object_r:system_file:s0 "$MODPATH/system" 2>/dev/null || true
-for s in post-fs-data.sh service.sh uninstall.sh action.sh ashu_fix.sh verify.sh; do
+for s in post-fs-data.sh service.sh uninstall.sh action.sh ashu_fix.sh ashu_mount.sh verify.sh; do
   [ -f "$MODPATH/$s" ] && set_perm "$MODPATH/$s" 0 0 0755
 done
 

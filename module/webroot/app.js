@@ -54,6 +54,7 @@ echo "android=$(getprop ro.build.version.release)"
 echo "sdk=$(getprop ro.build.version.sdk)"
 echo "device=$(getprop ro.product.model)"
 echo "modver=$(grep '^version=' /data/adb/modules/ashu_dialer_module/module.prop 2>/dev/null | cut -d= -f2)"
+echo "mount_state=$(cat /data/local/tmp/ashu_mount.state 2>/dev/null)"
 `;
 
   function statusScript() {
@@ -97,6 +98,15 @@ echo "modver=$(grep '^version=' /data/adb/modules/ashu_dialer_module/module.prop
     var isDefault = (kv.role_dialer || '').indexOf(PKG) >= 0;
     var contacts = (kv.contacts_path || '').indexOf('package:') === 0;
     var enforce = kv.privapp_mode || '';
+    var mountState = kv.mount_state || '';
+    var mountOk = mountState.indexOf('ok') === 0;
+    var mountLabel = {
+      'ok:direct': 'overlayfs (built in)',
+      'ok:image': 'overlayfs from an ext4 image (built in)',
+      'ok:external': 'files placed by Magisk or another mount module',
+      'ok:magisk': 'Magisk mounts by itself',
+      'off': 'module is disabled'
+    }[mountState] || (mountState ? mountState.replace(/^fail:/, 'could not place:') : 'not run yet - reboot');
 
     var level, title, text;
     if (!installed) {
@@ -120,12 +130,15 @@ echo "modver=$(grep '^version=' /data/adb/modules/ashu_dialer_module/module.prop
     } else {
       level = 'warn';
       title = 'Installed, but not privileged yet';
-      text = 'Reboot after flashing. On KernelSU / APatch also install a mount module (meta-overlayfs or Mountify).';
+      text = mountState.indexOf('fail') === 0
+        ? 'The built-in mount layer could not place the system apps on this phone. Press Collect log and send it.'
+        : 'Reboot once after flashing: the module places its own system apps (no extra mount module is needed).';
     }
 
     var checks = [
       { ok: installed ? 'ok' : 'bad', title: 'Ashu Dialer installed', detail: dialerPath.replace('package:', '') || 'not found' },
-      { ok: systemApp ? 'ok' : 'bad', title: 'Running as a privileged system app', detail: systemApp ? 'yes' : 'no - reboot, or check the mount module' },
+      { ok: systemApp ? 'ok' : 'bad', title: 'Running as a privileged system app', detail: systemApp ? 'yes' : 'no - reboot once after flashing' },
+      { ok: mountOk ? 'ok' : (mountState ? 'bad' : 'warn'), title: 'Built-in mount layer (no extra module needed)', detail: mountLabel },
       { ok: fromData ? 'ok' : 'warn', title: 'App starts from /data (safe)', detail: fromData ? 'yes' : 'no - press Apply & repair' },
       { ok: cap ? 'ok' : 'bad', title: 'Record the real call (CAPTURE_AUDIO_OUTPUT)', detail: cap ? 'granted' : 'not granted' },
       { ok: routing ? 'ok' : 'bad', title: 'Play sound into a call (audio routing)', detail: routing ? 'granted' : 'not granted' },
@@ -149,7 +162,7 @@ echo "modver=$(grep '^version=' /data/adb/modules/ashu_dialer_module/module.prop
           'contacts_path=package:/system/app/AshuContacts/AshuContacts.apk',
           'perm_CAPTURE_AUDIO_OUTPUT=true', 'perm_MODIFY_AUDIO_ROUTING=true', 'perm_CALL_AUDIO_INTERCEPTION=true', 'perm_RECORD_AUDIO=true',
           'flags=pkgFlags=[ SYSTEM HAS_CODE UPDATED_SYSTEM_APP ] privateFlags=[ PRIVILEGED ]',
-          'role_dialer=com.ashudialer.app', 'privapp_mode=log', 'tx_count=2', 'android=15', 'sdk=35', 'device=Preview phone', 'modver=v1.0',
+          'role_dialer=com.ashudialer.app', 'privapp_mode=log', 'mount_state=ok:direct', 'tx_count=2', 'android=15', 'sdk=35', 'device=Preview phone', 'modver=v1.0',
           'sw_ashu_module_enabled=', 'sw_ashu_module_recording=', 'sw_ashu_module_voicemail=', 'sw_ashu_module_vm_mute_mic=0', 'sw_ashu_module_set_default='
         ].join('\n')
       };
@@ -297,6 +310,8 @@ echo "modver=$(grep '^version=' /data/adb/modules/ashu_dialer_module/module.prop
   function collectLog() {
     toast('Collecting...');
     var script = [
+      'echo "== mount layer =="',
+      'sh ' + MODDIR + '/ashu_mount.sh status 2>&1',
       'echo "== status =="',
       'echo "device=$(getprop ro.product.model) android=$(getprop ro.build.version.release) sdk=$(getprop ro.build.version.sdk)"',
       'echo "privapp=$(getprop ro.control_privapp_permissions)"',

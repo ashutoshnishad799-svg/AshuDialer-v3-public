@@ -8,6 +8,7 @@ APK_D="$MODDIR/system/priv-app/AshuDialer/AshuDialer.apk"
 APK_C="$MODDIR/system/app/AshuContacts/AshuContacts.apk"
 
 echo "[*] Ashu Dialer - System Mode"
+echo "[i] Mount layer: $(cat /data/local/tmp/ashu_mount.state 2>/dev/null || echo 'not run yet')"
 
 # The module's system copy only exists through a mount. A root manager that "hides" itself from an app (KernelSU / APatch
 # "Umount modules", Magisk DenyList) removes that mount for the app, and then the app cannot even open its own APK: it

@@ -317,9 +317,14 @@ fun DialerScreen(
     // Every contact's number is normalised ONCE per contact list, not on every keystroke. It used to be redone for the whole
     // list (often thousands of numbers) on the main thread each time a digit was typed, which made fast typing stutter: the
     // key felt late and presses were drawn after the next one. Now a keystroke only compares strings.
-    val normalizedNumbers = remember(contacts) { contacts.map { normalizePhoneNumberForMatch(it.phoneNumber) } }
+    val normalizedNumbers by androidx.compose.runtime.produceState(initialValue = emptyList<String>(), contacts) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            contacts.map { normalizePhoneNumberForMatch(it.phoneNumber) }
+        }
+    }
     val matchedContacts = remember(number, contacts, normalizedNumbers) {
-        if (number.length < 3) return@remember emptyList()
+        // until the clean-up has finished (a split second on a big list) there is simply nothing to match yet
+        if (number.length < 3 || normalizedNumbers.size != contacts.size) return@remember emptyList()
         val target = normalizePhoneNumberForMatch(number)
         val found = ArrayList<Contact>()
         for (i in contacts.indices) {
@@ -808,11 +813,14 @@ fun DialerScreen(
         }
         }
         if (numberOnTop) {
-            // Full-screen dialer: the typed number is at the very top, the keys come right under it, and the contact
-            // suggestions use the room that is left below the call button.
+            // Full-screen dialer: the typed number is at the very top, the contact suggestions come right under it, and the
+            // keys stay at the bottom (a little lifted).
             numberZone()
-            keysZone()
             suggestionsZone()
+            // whatever room is left sits between the suggestions and the keys, so the keypad stays at the bottom edge
+            if (topSpacerF > 0f) Spacer(Modifier.height(topSpacerF.dp))
+            keysZone()
+            Spacer(Modifier.height(10.dp))
         } else {
             suggestionsZone()
             numberZone()

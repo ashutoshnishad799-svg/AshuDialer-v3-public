@@ -29,7 +29,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,6 +66,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -260,7 +263,9 @@ fun ContactsApp(requested: State<Screen?>) {
                 permissionLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS))
             },
             onOpen = { id -> screen = Screen.Detail(id) },
-            onAdd = { screen = Screen.Edit(null) }
+            onAdd = { screen = Screen.Edit(null) },
+            store = store,
+            onChanged = { refresh += 1 }
         )
     }
 }
@@ -276,10 +281,18 @@ private fun HomePage(
     allowed: Boolean,
     onAllow: () -> Unit,
     onOpen: (Long) -> Unit,
-    onAdd: () -> Unit
+    onAdd: () -> Unit,
+    store: ContactsStore,
+    onChanged: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
+    // Selection: long-press a contact to start, then tap to add / remove. Empty = normal mode.
+    var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val selecting = selected.isNotEmpty()
+    BackHandler(enabled = selecting) { selected = emptySet() }
     val shown = remember(contacts, query) {
         val q = query.trim().lowercase()
         if (q.isEmpty()) contacts else contacts.filter {
@@ -289,7 +302,19 @@ private fun HomePage(
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Row(
+            if (selecting) SelectionBar(
+                count = selected.size,
+                allSelected = shown.isNotEmpty() && selected.size >= shown.size && shown.all { it.id in selected },
+                onClear = { selected = emptySet() },
+                onToggleAll = {
+                    selected = if (shown.isNotEmpty() && shown.all { it.id in selected }) emptySet() else shown.map { it.id }.toSet()
+                },
+                onShare = {
+                    val keys = contacts.filter { it.id in selected }.map { it.lookupKey }
+                    shareContacts(context, keys)
+                },
+                onDelete = { confirmDelete = true }
+            ) else Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
@@ -371,13 +396,27 @@ private fun HomePage(
                         if (favourites.isNotEmpty()) {
                             item(key = "h-fav") { SectionLabel("Favourites") }
                             items(favourites, key = { "f" + it.id }) { c ->
-                                ContactRow(c, onClick = { onOpen(c.id) }, onCall = { callNumber(context, c.firstNumber) })
+                                ContactRow(
+                                    c,
+                                    selected = c.id in selected,
+                                    selecting = selecting,
+                                    onClick = { if (selecting) selected = if (c.id in selected) selected - c.id else selected + c.id else onOpen(c.id) },
+                                    onLongClick = { selected = selected + c.id },
+                                    onCall = { callNumber(context, c.firstNumber) }
+                                )
                             }
                         }
                         grouped.forEach { (letter, group) ->
                             item(key = "h-$letter") { SectionLabel(letter) }
                             items(group, key = { "c" + it.id }) { c ->
-                                ContactRow(c, onClick = { onOpen(c.id) }, onCall = { callNumber(context, c.firstNumber) })
+                                ContactRow(
+                                    c,
+                                    selected = c.id in selected,
+                                    selecting = selecting,
+                                    onClick = { if (selecting) selected = if (c.id in selected) selected - c.id else selected + c.id else onOpen(c.id) },
+                                    onLongClick = { selected = selected + c.id },
+                                    onCall = { callNumber(context, c.firstNumber) }
+                                )
                             }
                         }
                         item(key = "bottom") { Spacer(Modifier.height(100.dp)) }
@@ -385,7 +424,7 @@ private fun HomePage(
                 }
             }
         }
-        if (allowed) {
+        if (allowed && !selecting) {
             FloatingActionButton(
                 onClick = onAdd,
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -395,6 +434,78 @@ private fun HomePage(
                 Icon(Icons.Filled.Add, contentDescription = "Add contact")
             }
         }
+    }
+
+    if (confirmDelete && selecting) {
+        val n = selected.size
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(if (n == 1) "Delete 1 contact?" else "Delete $n contacts?") },
+            text = { Text("They will be removed from the phone. This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    val keys = contacts.filter { it.id in selected }.map { it.lookupKey }
+                    scope.launch {
+                        val removed = withContext(Dispatchers.IO) { keys.count { store.delete(it) } }
+                        Toast.makeText(context, if (removed == 1) "1 contact deleted" else "$removed contacts deleted", Toast.LENGTH_SHORT).show()
+                        selected = emptySet()
+                        onChanged()
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun SelectionBar(
+    count: Int,
+    allSelected: Boolean,
+    onClear: () -> Unit,
+    onToggleAll: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onClear) {
+            Icon(Icons.Filled.Close, contentDescription = "Cancel selection", tint = MaterialTheme.colorScheme.onBackground)
+        }
+        Text(
+            "$count selected",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(onClick = onToggleAll) { Text(if (allSelected) "None" else "All") }
+        IconButton(onClick = onShare) {
+            Icon(Icons.Filled.Share, contentDescription = "Share selected", tint = MaterialTheme.colorScheme.onBackground)
+        }
+        IconButton(onClick = onDelete) {
+            Icon(Icons.Filled.Delete, contentDescription = "Delete selected", tint = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+/** Several contacts in one vCard file, handed to the share sheet. */
+private fun shareContacts(context: Context, lookupKeys: List<String>) {
+    if (lookupKeys.isEmpty()) return
+    try {
+        val uri = if (lookupKeys.size == 1) {
+            Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_VCARD_URI, lookupKeys[0])
+        } else {
+            Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_MULTI_VCARD_URI, Uri.encode(lookupKeys.joinToString(":")))
+        }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = ContactsContract.Contacts.CONTENT_VCARD_TYPE
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(send, "Share contacts"))
+    } catch (e: Exception) {
+        Toast.makeText(context, "Could not share these contacts", Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -409,12 +520,21 @@ private fun SectionLabel(text: String) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ContactRow(contact: ContactSummary, onClick: () -> Unit, onCall: () -> Unit) {
+private fun ContactRow(
+    contact: ContactSummary,
+    selected: Boolean,
+    selecting: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onCall: () -> Unit
+) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -433,7 +553,9 @@ private fun ContactRow(contact: ContactSummary, onClick: () -> Unit, onCall: () 
                 Text(contact.firstNumber, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
-        if (contact.firstNumber.isNotBlank()) {
+        if (selecting) {
+            Checkbox(checked = selected, onCheckedChange = null)
+        } else if (contact.firstNumber.isNotBlank()) {
             IconButton(onClick = onCall) {
                 Icon(Icons.Filled.Call, contentDescription = "Call", tint = MaterialTheme.colorScheme.primary)
             }

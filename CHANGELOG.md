@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.4.2 - own mount layer, new intro, Contacts selection, dialer fixes
+
+- **Module: no metamodule needed.** New `ashu_mount.sh` runs at boot (before Android scans for apps). KernelSU / APatch used to place
+  module files only with a separate metamodule (meta-overlayfs, Mountify); without one the module's system apps were missing, so the
+  app never became a privileged system app and call recording kept asking for Shizuku. The script overlays only this module's
+  directories, falls back to a small ext4 image like meta-overlayfs does, skips anything already in place (Magisk / a metamodule),
+  and writes its result to `/data/local/tmp/ashu_mount.state` (shown in the Web UI; the log is included in "Collect log").
+- **Dialer layout bug:** the keypad had floated to the middle of the screen with an empty bottom half. The number is at the top, the
+  suggestions sit right under it, and the keypad is back at the bottom edge (a little lifted).
+- **Dialer smoothness:** the per-contact number clean-up that ran on the UI thread whenever the list changed now runs in the background.
+- **Contacts:** long-press a contact to select; then tap to add or remove, **All / None**, **Share** (one vCard file for all selected)
+  and **Delete** (with a confirmation). Back leaves selection mode.
+- **New first onboarding page:** one calm entrance that plays once and then stays perfectly still (icon rises and settles, a fine
+  ring of dots draws itself around it, name and tagline fade up; light and dark themes). No sound, no looping animation.
+
 ## 2.4.1 - smaller dialer, redrawn Contacts icon
 
 - **Ashu Dialer is about 6.5 MB smaller (arm64-v8a only).** The 32-bit copy of the WebRTC library was the second biggest thing in the

@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
@@ -331,7 +332,7 @@ fun OnboardingScreen(
 //  person's home screen (whichever launcher-icon style they picked), never a copy that can go out of date.
 // ------------------------------------------------------------------------------------------------
 
-/** The opening animation plays once per run of the app; swiping back to this page afterwards shows the finished picture. */
+/** The opening animation plays once per run of the app; swiping back to this page afterwards shows the finished, still picture. */
 private var welcomeIntroPlayed = false
 
 private fun seg(t: Float, from: Float, to: Float): Float = ((t - from) / (to - from)).coerceIn(0f, 1f)
@@ -341,228 +342,120 @@ private fun easeOutCubic(x: Float): Float {
     return 1f - p * p * p
 }
 
-private fun easeOutBack(x: Float): Float {
-    val c1 = 1.70158f
-    val c3 = c1 + 1f
-    val p = x - 1f
-    return 1f + c3 * p * p * p + c1 * p * p
-}
-
 /**
- * The first page: a short, loud entrance. The logo drops in and hits (shock rings, a flash, sparks, a quick screen shake, a
- * thump in the hand and a synthesized boom), the name slams in letter by letter, and the three main features pop up under it.
- * After that it settles into a calm breathing glow. With animations off it simply shows the finished picture and makes no sound.
+ * First page. The idea: a quiet moment, like a phone that has just been put down on a table.
+ *
+ *  1. The app icon settles into place: a small rise, a small scale-up and a fade (0.5 s).
+ *  2. A fine ring of dots draws itself around it, one dot after another, clockwise - a nod to the dot-matrix look of a
+ *     dialer display. The dots are small and soft; nothing spins, glows or flies around.
+ *  3. The name and the tagline fade up one after the other.
+ *
+ * The whole thing takes 1.5 s, plays once, and then the screen is perfectly still: no looping animation, so it costs no battery or
+ * CPU afterwards. Every value is read in the draw / layer phase, so nothing recomposes while it runs. With animations off the
+ * finished picture is shown at once. Both light and dark themes are supported (ocean blue is lightened a little on dark).
  */
 @Composable
 private fun WelcomePage(palette: DialerPalette, modifier: Modifier = Modifier) {
     val style = LocalAshuStyle.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val iconPx = with(density) { 104.dp.roundToPx() }
+    val iconPx = with(density) { 96.dp.roundToPx() }
     val icon = remember(iconPx) { loadLauncherIconBitmap(context, iconPx) }
     val on = style.animationsOn
-    val accent = palette.accent
+
+    // The accent: a deep, calm ocean blue on light backgrounds, a lighter one on dark so it stays readable.
+    val dark = palette.textPrimary.luminance() > 0.5f
+    val ocean = if (dark) Color(0xFF5AA2FF) else Color(0xFF0B5FCB)
 
     val intro = remember { Animatable(if (welcomeIntroPlayed || !on) 1f else 0f) }
     LaunchedEffect(Unit) {
         if (!welcomeIntroPlayed && on) {
             welcomeIntroPlayed = true
-            com.ashudialer.app.util.IntroSound.play(context)
-            launch {
-                delay((com.ashudialer.app.util.IntroSound.HIT_SECONDS * 1000f).toLong())
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-            }
-            intro.animateTo(1f, tween(2600, easing = LinearEasing))
+            intro.animateTo(1f, tween(durationMillis = 1500, easing = LinearEasing))
         } else {
             welcomeIntroPlayed = true
         }
     }
 
-    val idle = rememberInfiniteTransition(label = "welcome-idle")
-    val echo by idle.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(style.ms(4200).coerceAtLeast(900), easing = LinearEasing)),
-        label = "welcome-echo"
-    )
-    val breathe by idle.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(style.ms(3000).coerceAtLeast(900), easing = LinearEasing), RepeatMode.Reverse),
-        label = "welcome-breathe"
-    )
-
-    // Fixed "random" sparks: direction, how far they fly, how big they are.
-    val sparks = remember {
-        val r = java.util.Random(11L)
-        List(22) { Triple(r.nextFloat() * 6.2832f, 70f + r.nextFloat() * 150f, 1.5f + r.nextFloat() * 3f) }
+    val dots = 36
+    val name = androidx.compose.ui.text.buildAnnotatedString {
+        append("Ashu")
+        pushStyle(androidx.compose.ui.text.SpanStyle(color = ocean))
+        append("Dialer")
+        pop()
     }
-    val title = "Ashu Phone"
-    val features = listOf("Smart search", "Call recording", "Voicemail")
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(300.dp)
-                .graphicsLayer {
-                    // a quick, fading shake right when the logo lands
-                    val s = seg(intro.value, 0.20f, 0.40f)
-                    if (s > 0f && s < 1f) {
-                        translationX = sin(s * 30f) * (1f - s) * 9.dp.toPx()
-                        translationY = sin(s * 24f + 1f) * (1f - s) * 5.dp.toPx()
-                    }
-                },
-            contentAlignment = Alignment.Center
-        ) {
+        Box(modifier = Modifier.size(232.dp), contentAlignment = Alignment.Center) {
+            // the ring of dots
             Canvas(Modifier.fillMaxSize()) {
                 val t = intro.value
                 val c = center
-
-                // light that grows with the impact, then breathes
-                val glow = seg(t, 0.10f, 0.36f)
-                val glowRadius = 150.dp.toPx() * (0.92f + 0.10f * breathe * seg(t, 0.9f, 1f))
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(accent.copy(alpha = 0.40f * glow), Color.Transparent),
-                        center = c,
-                        radius = glowRadius
-                    ),
-                    radius = glowRadius,
-                    center = c
-                )
-
-                // two shock rings leave the logo
-                for (k in 0..1) {
-                    val p = seg(t, 0.20f + k * 0.07f, 0.62f + k * 0.07f)
-                    if (p > 0f && p < 1f) {
-                        drawCircle(
-                            color = accent.copy(alpha = (1f - p) * 0.55f),
-                            radius = 46.dp.toPx() + easeOutCubic(p) * 120.dp.toPx(),
-                            center = c,
-                            style = Stroke(width = (4f - 2.5f * p).dp.toPx())
-                        )
-                    }
-                }
-
-                // a white flash
-                val flash = seg(t, 0.20f, 0.34f)
-                if (flash > 0f && flash < 1f) {
-                    drawCircle(color = Color.White.copy(alpha = 0.35f * (1f - flash)), radius = 110.dp.toPx(), center = c)
-                }
-
-                // sparks fly out
-                val sparkP = seg(t, 0.20f, 0.95f)
-                if (sparkP > 0f && sparkP < 1f) {
-                    for (spark in sparks) {
-                        val distance = easeOutCubic(sparkP) * spark.second.dp.toPx()
-                        drawCircle(
-                            color = accent.copy(alpha = 1f - sparkP),
-                            radius = spark.third.dp.toPx() * (1f - 0.5f * sparkP),
-                            center = Offset(c.x + kotlin.math.cos(spark.first) * distance, c.y + sin(spark.first) * distance)
-                        )
-                    }
-                }
-
-                // afterwards: two calm echoes of the logo spread outward, forever
-                val calm = seg(t, 0.9f, 1f)
-                if (calm > 0f) {
-                    for (k in 0..1) {
-                        val p = (echo + k * 0.5f) % 1f
-                        drawCircle(
-                            color = accent.copy(alpha = (1f - p) * 0.20f * calm),
-                            radius = 56.dp.toPx() + p * 70.dp.toPx(),
-                            center = c,
-                            style = Stroke(width = 1.5.dp.toPx())
-                        )
-                    }
+                val radius = 82.dp.toPx()
+                for (i in 0 until dots) {
+                    val start = 0.16f + (i.toFloat() / dots) * 0.38f
+                    val p = easeOutCubic(seg(t, start, start + 0.14f))
+                    if (p <= 0f) continue
+                    // clockwise from the top
+                    val angle = (i.toFloat() / dots) * 6.2831855f - 1.5707964f
+                    drawCircle(
+                        color = ocean.copy(alpha = 0.55f * p),
+                        radius = 1.7.dp.toPx() * (0.4f + 0.6f * p),
+                        center = Offset(c.x + kotlin.math.cos(angle) * radius, c.y + kotlin.math.sin(angle) * radius)
+                    )
                 }
             }
-
-            val logoModifier = Modifier
-                .size(104.dp)
+            // the app icon
+            val iconModifier = Modifier
+                .size(96.dp)
                 .graphicsLayer {
-                    val t = intro.value
-                    val p = seg(t, 0f, 0.20f)
-                    val pop = 0.15f + 0.85f * easeOutBack(p)
-                    val life = 1f + 0.025f * breathe * seg(t, 0.9f, 1f)
-                    scaleX = pop * life
-                    scaleY = pop * life
-                    rotationZ = (1f - p) * -24f
-                    alpha = seg(t, 0f, 0.07f)
+                    val p = easeOutCubic(seg(intro.value, 0f, 0.34f))
+                    val scale = 0.90f + 0.10f * p
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = (1f - p) * 14.dp.toPx()
+                    alpha = seg(intro.value, 0f, 0.2f)
                 }
             if (icon != null) {
-                Image(bitmap = icon, contentDescription = "Ashu Phone", modifier = logoModifier)
+                Image(bitmap = icon, contentDescription = "AshuDialer", modifier = iconModifier)
             } else {
                 Image(
                     painter = painterResource(R.drawable.ic_onboarding_logo),
-                    contentDescription = "Ashu Phone",
-                    modifier = logoModifier.clip(RoundedCornerShape(26.dp))
+                    contentDescription = "AshuDialer",
+                    modifier = iconModifier.clip(RoundedCornerShape(24.dp))
                 )
             }
         }
 
-        Spacer(Modifier.height(10.dp))
-
-        // the name slams in, letter by letter
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            title.forEachIndexed { i, ch ->
-                val start = 0.26f + i * 0.022f
-                Text(
-                    text = ch.toString(),
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = palette.textPrimary,
-                    modifier = Modifier.graphicsLayer {
-                        val p = seg(intro.value, start, start + 0.14f)
-                        alpha = p
-                        translationY = (1f - easeOutBack(p)) * 26.dp.toPx()
-                        val sc = 0.6f + 0.4f * p
-                        scaleX = sc
-                        scaleY = sc
-                    }
-                )
+        Spacer(Modifier.height(22.dp))
+        Text(
+            text = name,
+            fontSize = 30.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = (-0.4).sp,
+            color = palette.textPrimary,
+            modifier = Modifier.graphicsLayer {
+                val p = easeOutCubic(seg(intro.value, 0.36f, 0.62f))
+                alpha = p
+                translationY = (1f - p) * 8.dp.toPx()
             }
-        }
-
+        )
         Spacer(Modifier.height(8.dp))
         Text(
             text = "A quiet, private dialer.",
-            fontSize = 16.sp,
+            fontSize = 15.sp,
+            letterSpacing = 0.1.sp,
             color = palette.textSecondary,
             modifier = Modifier.graphicsLayer {
-                val p = seg(intro.value, 0.62f, 0.80f)
+                val p = easeOutCubic(seg(intro.value, 0.50f, 0.76f))
                 alpha = p
-                translationY = (1f - p) * 14.dp.toPx()
+                translationY = (1f - p) * 6.dp.toPx()
             }
         )
-
-        Spacer(Modifier.height(22.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            features.forEachIndexed { i, label ->
-                val start = 0.68f + i * 0.07f
-                Text(
-                    text = label,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accent,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .graphicsLayer {
-                            val p = seg(intro.value, start, start + 0.12f)
-                            alpha = p
-                            translationY = (1f - easeOutBack(p)) * 16.dp.toPx()
-                        }
-                        .clip(RoundedCornerShape(50))
-                        .background(palette.accentSoft)
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                )
-            }
-        }
     }
 }
 
