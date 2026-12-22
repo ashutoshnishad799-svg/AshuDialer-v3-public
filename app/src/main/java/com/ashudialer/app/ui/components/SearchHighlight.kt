@@ -49,18 +49,24 @@ fun highlightMatch(text: String, query: String, highlight: Color): AnnotatedStri
 
     // 1) the text itself contains what was typed (names, and numbers typed exactly as they are printed)
     if (text.contains(q, ignoreCase = true)) {
+        // Letters are coloured only where they START a word (as the search matches them), digits anywhere.
+        val needsWordStart = q.any { it.isLetter() }
         return buildAnnotatedString {
             var from = 0
-            while (from < text.length) {
-                val at = text.indexOf(q, from, ignoreCase = true)
-                if (at < 0) {
-                    append(text.substring(from))
-                    break
+            var search = 0
+            while (search < text.length) {
+                val at = text.indexOf(q, search, ignoreCase = true)
+                if (at < 0) break
+                if (needsWordStart && at > 0 && text[at - 1].isLetterOrDigit()) {
+                    search = at + 1
+                    continue
                 }
                 append(text.substring(from, at))
                 withStyle(style) { append(text.substring(at, at + q.length)) }
                 from = at + q.length
+                search = from
             }
+            append(text.substring(from))
         }
     }
 
@@ -74,6 +80,10 @@ fun highlightMatch(text: String, query: String, highlight: Color): AnnotatedStri
             while (from <= text.length - w.length) {
                 val at = text.indexOf(w, from, ignoreCase = true)
                 if (at < 0) break
+                if (w.any { it.isLetter() } && at > 0 && text[at - 1].isLetterOrDigit()) {
+                    from = at + 1
+                    continue
+                }
                 for (k in at until at + w.length) hit[k] = true
                 any = true
                 from = at + w.length

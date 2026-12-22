@@ -207,18 +207,21 @@ fun rememberVoiceSearch(prompt: String, onResult: (String) -> Unit): () -> Unit 
 
 /**
  * How well [name] / [number] fit what was typed. Lower is better, -1 = no match.
- *  0 name starts with it   1 a word of the name starts with it   2 name contains it
- *  3 every typed word is somewhere in the name (any order)       4 the NUMBER contains the typed digits
+ *  0 name starts with it   1 a word of the name starts with it
+ *  3 every typed word starts some word of the name (any order)   4 the NUMBER contains the typed digits
+ *
+ * Like the stock HyperOS contacts search, a name matches only from the START of a word: "as" finds Ashish, Ashu and
+ * Rahul Ashok, but not Akash, Abhinash or Srivastava (the "as" in the middle of a word no longer counts).
  */
 fun searchMatchRank(name: String, number: String, query: String): Int {
     val q = query.trim()
     if (q.isEmpty()) return -1
     val n = name.trim()
+    val nameWords = n.split(' ', '-', '.', '_', ',', '(', ')').filter { it.isNotEmpty() }
     if (n.startsWith(q, ignoreCase = true)) return 0
-    if (n.split(' ', '-', '.', '_').any { it.isNotEmpty() && it.startsWith(q, ignoreCase = true) }) return 1
-    if (n.contains(q, ignoreCase = true)) return 2
+    if (nameWords.any { it.startsWith(q, ignoreCase = true) }) return 1
     val words = q.split(' ').filter { it.isNotBlank() }
-    if (words.size > 1 && words.all { n.contains(it, ignoreCase = true) }) return 3
+    if (words.size > 1 && words.all { w -> nameWords.any { it.startsWith(w, ignoreCase = true) } }) return 3
     val digits = q.filter { it.isDigit() }
     val numberLike = digits.length >= 2 && q.all { it.isDigit() || it == '+' || it == ' ' || it == '-' || it == '(' || it == ')' }
     if (numberLike && number.filter { it.isDigit() }.contains(digits)) return 4

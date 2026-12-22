@@ -143,8 +143,13 @@ object CallNotificationHelper {
             // Post the first frame immediately. The old implementation waited
             // for the pulse loop's first 500 ms tick, which is too fragile for
             // lock-screen/full-screen call presentation on some OEM builds.
+            lastCallerNumber = callerNumber
             postIncomingFrame(context, callerName, bright = true)
-            startAvatarPulse(context, callerName)
+            // The breathing avatar ring exists only in the pre-Android-12 custom layout. On Android 12+ the notification is the
+            // system's CallStyle, where the loop did nothing but re-post the notification twice a second - and Xiaomi HyperOS /
+            // MIUI answer every re-post by collapsing and re-opening the pop-up, which is why the call banner looked broken.
+            // So on 12+ the notification is posted ONCE and left alone.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) startAvatarPulse(context, callerName)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 val manager = context.getSystemService(NotificationManager::class.java)
@@ -165,6 +170,30 @@ object CallNotificationHelper {
         } catch (e: Exception) {
             android.util.Log.e("CallNotificationHelper", "Failed to show incoming call notification", e)
         }
+    }
+
+    private var lastCallerNumber: String = ""
+
+    /** A round avatar with the caller's first letter, drawn here (instant, no contact lookup), for the call banner. */
+    private fun initialAvatar(name: String): android.graphics.Bitmap {
+        val size = 192
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val colors = intArrayOf(
+            0xFF1A73E8.toInt(), 0xFF0B8043.toInt(), 0xFF8E24AA.toInt(),
+            0xFFE8710A.toInt(), 0xFFD93025.toInt(), 0xFF00796B.toInt()
+        )
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        paint.color = colors[(name.hashCode() and 0x7fffffff) % colors.size]
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+        val initial = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "#"
+        paint.color = android.graphics.Color.WHITE
+        paint.textSize = size * 0.46f
+        paint.textAlign = android.graphics.Paint.Align.CENTER
+        paint.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        val baseline = size / 2f - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText(initial, size / 2f, baseline, paint)
+        return bitmap
     }
 
     private val pulseHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -328,6 +357,9 @@ object CallNotificationHelper {
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            // a safety net: if the call service ever dies while ringing, the banner cannot stay forever
+            .setTimeoutAfter(120_000L)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .apply {
                 if (isFirstFrameOfThisRing) {
@@ -336,11 +368,15 @@ object CallNotificationHelper {
             }
 
         val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val avatar = initialAvatar(callerName)
             val caller = androidx.core.app.Person.Builder()
                 .setName(callerName)
                 .setImportant(true)
+                .setIcon(androidx.core.graphics.drawable.IconCompat.createWithBitmap(avatar))
                 .build()
+            val number = lastCallerNumber
             builder
+                .setLargeIcon(avatar)
                 .setStyle(
                     NotificationCompat.CallStyle.forIncomingCall(
                         caller,
@@ -349,7 +385,7 @@ object CallNotificationHelper {
                     )
                 )
                 .setContentTitle(callerName)
-                .setContentText("Incoming call")
+                .setContentText(if (number.isNotBlank() && number != callerName) "Incoming call \u00b7 $number" else "Incoming call")
                 .build()
         } else {
             builder

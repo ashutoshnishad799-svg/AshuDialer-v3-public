@@ -141,6 +141,13 @@ fun HelpFeedbackScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).padding(top = 8.dp)
         ) {
+            Text("Guides", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textSecondary, modifier = Modifier.padding(bottom = 8.dp, start = 4.dp))
+            com.ashudialer.app.ui.components.GuideCards(
+                colors = com.ashudialer.app.ui.components.GuideColors(
+                    palette.textPrimary, palette.textSecondary, palette.searchBackground, palette.accent
+                )
+            )
+            Spacer(Modifier.height(18.dp))
             Text("FAQ", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textSecondary, modifier = Modifier.padding(bottom = 8.dp, start = 4.dp))
             faqs.forEach { faq ->
                 Column(

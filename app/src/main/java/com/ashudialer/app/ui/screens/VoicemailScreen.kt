@@ -1070,6 +1070,13 @@ private fun GreetingCard(
     val greetings by repo.greetings.collectAsState()
 
     var previewing by remember { mutableStateOf(false) }
+    var showTtsHelp by remember { mutableStateOf(false) }
+    if (showTtsHelp) {
+        com.ashudialer.app.ui.components.HelpGuidesDialog(
+            topic = com.ashudialer.app.ui.components.GuideTopic.VOICE,
+            onDismiss = { showTtsHelp = false }
+        )
+    }
     val previewStop = remember { AtomicBoolean(false) }
     var recording by remember { mutableStateOf(false) }
     var recSeconds by remember { mutableIntStateOf(0) }
@@ -1131,13 +1138,7 @@ private fun GreetingCard(
                 VoicemailAudio.speak(context, previewConfig, VoicemailAudio.USAGE_PREVIEW) { previewStop.get() }
             }
             previewing = false
-            if (!ok && !previewStop.get()) {
-                Toast.makeText(
-                    context,
-                    "No voice could speak. Install Google Speech Services (text-to-speech) on this phone.",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
+            if (!ok && !previewStop.get()) showTtsHelp = true
         }
     }
 

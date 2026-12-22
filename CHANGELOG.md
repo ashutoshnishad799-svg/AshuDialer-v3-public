@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.4.4 - HyperOS-style search, call banner, guides, flashable module artifact
+
+- **Search like the stock HyperOS contacts search:** a name matches only from the START of a word. "as" finds Ashish, Ashu, Ashutosh
+  (and "Rahul Ashok"), no longer Akash, Abhinash or Srivastava. The coloured part is the same start-of-word part. Numbers still match
+  anywhere.
+- **Dialer: typing digits also finds names**, like the stock dialer: 27 = "As..." (Ashu), 748 = "Sri..." on the keypad letters, from 2 digits.
+- **Incoming call banner (HyperOS / MIUI):** on Android 12+ it was re-posted twice a second for an avatar animation that Android's call
+  banner does not even have; HyperOS answered every re-post by collapsing and re-opening the pop-up. It is posted once now, with a round
+  caller avatar, the number under the name, and a 2-minute safety timeout.
+- **Guides:** Help & Support now starts with step-by-step guides (default phone app, voicemail voice, call recording, call banner /
+  silent ringing on Xiaomi, voicemail not answering), each with buttons that open the right settings page or the app's Play Store /
+  GitHub link (Speech Services by Google, Shizuku). The voicemail voice error opens the same guide.
+- **GitHub artifact = the module itself.** The "AshuDialer-Module" download used to be a zip holding the module zip plus a loose Contacts
+  APK. It now holds the module's own files at the top level (module.prop, customize.sh, system/, META-INF/), so the downloaded zip can
+  be flashed as it is. The Contacts APK is a separate artifact (it is also inside the module).
+
+## 2.4.3 - voicemail voice: works with any installed speech engine
+
+- **"No voice could speak" fixed as far as the app can fix it.** The greeting is spoken by the phone's text-to-speech engine. If the phone's
+  default engine will not start, or cannot speak the greeting (typical on Xiaomi HyperOS phones whose default engine only knows
+  Chinese), the app now tries every other installed engine, Google's "Speech Recognition & Synthesis" first. If there is none, a
+  dialog explains what to install and has an **Open Play Store** button (`com.google.android.tts`) and a **TTS settings** button,
+  instead of a cut-off toast. "My own voice" (a recorded greeting) always works without any engine.
+
 ## 2.4.2 - own mount layer, new intro, Contacts selection, dialer fixes
 
 - **Module: no metamodule needed.** New `ashu_mount.sh` runs at boot (before Android scans for apps). KernelSU / APatch used to place

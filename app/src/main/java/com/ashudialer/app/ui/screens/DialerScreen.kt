@@ -322,15 +322,39 @@ fun DialerScreen(
             contacts.map { normalizePhoneNumberForMatch(it.phoneNumber) }
         }
     }
-    val matchedContacts = remember(number, contacts, normalizedNumbers) {
+    // The keypad letters of every word of every contact's name (2 = ABC, 7 = PQRS ...), worked out in the background too.
+    val t9Words by androidx.compose.runtime.produceState(initialValue = emptyList<List<String>>(), contacts) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            contacts.map { t9WordsOf(it.displayName) }
+        }
+    }
+    val matchedContacts = remember(number, contacts, normalizedNumbers, t9Words) {
         // until the clean-up has finished (a split second on a big list) there is simply nothing to match yet
-        if (number.length < 3 || normalizedNumbers.size != contacts.size) return@remember emptyList()
-        val target = normalizePhoneNumberForMatch(number)
+        if (normalizedNumbers.size != contacts.size) return@remember emptyList()
         val found = ArrayList<Contact>()
-        for (i in contacts.indices) {
-            val candidate = normalizedNumbers[i]
-            if (candidate.isNotEmpty() && (candidate == target || candidate.contains(target) || target.contains(candidate))) {
-                found.add(contacts[i])
+        val taken = HashSet<Int>()
+        // 1. the number contains what was typed (from 3 digits on)
+        if (number.length >= 3) {
+            val target = normalizePhoneNumberForMatch(number)
+            for (i in contacts.indices) {
+                val candidate = normalizedNumbers[i]
+                if (candidate.isNotEmpty() && (candidate == target || candidate.contains(target) || target.contains(candidate))) {
+                    found.add(contacts[i])
+                    taken.add(i)
+                }
+            }
+        }
+        // 2. like the stock dialer: the typed digits spell the START of a word of the name on the keypad
+        //    (27 = "As.." for Ashu, 748 = "Sri.." for Srivastava). From 2 digits on.
+        val typed = number.filter { it.isDigit() }
+        if (typed.length in 2..12 && t9Words.size == contacts.size) {
+            for (i in contacts.indices) {
+                if (i in taken) continue
+                val words = t9Words[i]
+                if (words.isNotEmpty() && (words.any { it.startsWith(typed) } || words.joinToString("").startsWith(typed))) {
+                    found.add(contacts[i])
+                    if (found.size >= 40) break
+                }
             }
         }
         found
@@ -828,6 +852,38 @@ fun DialerScreen(
         }
     }
     }
+}
+
+private fun t9Digit(c: Char): Char? = when (c.lowercaseChar()) {
+    'a', 'b', 'c' -> '2'
+    'd', 'e', 'f' -> '3'
+    'g', 'h', 'i' -> '4'
+    'j', 'k', 'l' -> '5'
+    'm', 'n', 'o' -> '6'
+    'p', 'q', 'r', 's' -> '7'
+    't', 'u', 'v' -> '8'
+    'w', 'x', 'y', 'z' -> '9'
+    else -> null
+}
+
+/** The keypad digits of each word of [name] (words that cannot be typed on a keypad, e.g. Hindi letters, are left out). */
+private fun t9WordsOf(name: String): List<String> {
+    val out = ArrayList<String>()
+    for (word in name.split(' ', '-', '.', '_', ',', '(', ')')) {
+        val sb = StringBuilder()
+        var typable = true
+        for (ch in word) {
+            if (!ch.isLetter()) continue
+            val d = t9Digit(ch)
+            if (d == null) {
+                typable = false
+                break
+            }
+            sb.append(d)
+        }
+        if (typable && sb.isNotEmpty()) out.add(sb.toString())
+    }
+    return out
 }
 
 /**

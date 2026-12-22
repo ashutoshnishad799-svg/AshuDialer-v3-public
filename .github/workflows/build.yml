@@ -216,13 +216,32 @@ jobs:
           path: ci-artifacts/AshuPhone-Release-Signed.apk
           if-no-files-found: error
 
-      - name: Upload module and Contacts
+      # The GitHub "Artifacts" download is itself a zip. To make THAT zip directly flashable, the module is unpacked and uploaded as
+      # a folder: what you download has module.prop / customize.sh / system / META-INF at its top level (no zip inside a zip, no
+      # loose APKs next to it). Flash the downloaded file as it is.
+      - name: Unpack the module for the artifact
+        if: hashFiles('ci-artifacts/AshuDialer-Module.zip') != ''
+        run: |
+          rm -rf module-flashable
+          mkdir -p module-flashable
+          unzip -q ci-artifacts/AshuDialer-Module.zip -d module-flashable
+          ls module-flashable
+
+      - name: Upload module (flashable zip)
+        if: hashFiles('ci-artifacts/AshuDialer-Module.zip') != ''
         uses: actions/upload-artifact@v4
         with:
           name: AshuDialer-Module
-          path: |
-            ci-artifacts/AshuDialer-Module.zip
-            ci-artifacts/AshuContacts-Release-Signed.apk
+          path: module-flashable/
+          if-no-files-found: error
+          compression-level: 6
+
+      - name: Upload Contacts APK
+        if: hashFiles('ci-artifacts/AshuContacts-Release-Signed.apk') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: AshuContacts-Release-Signed
+          path: ci-artifacts/AshuContacts-Release-Signed.apk
           if-no-files-found: ignore
 
       - name: Create or update GitHub release

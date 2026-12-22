@@ -68,25 +68,42 @@ object VoicemailAudio {
         }
     }
 
-    /** Starts the phone's text-to-speech engine and waits (up to 7 s) until it is ready. Null if there is none. */
-    private fun openTts(context: Context): TtsHandle? {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            Log.w(TAG, "openTts must not run on the main thread")
-            return null
+    /** Google's speech engine ("Speech Recognition & Synthesis"): the one that has the good English / Hindi voices. */
+    const val GOOGLE_TTS = "com.google.android.tts"
+
+    /** Every text-to-speech engine installed on the phone, Google's first. */
+    private fun installedEngines(context: Context): List<String> {
+        val found = try {
+            context.packageManager
+                .queryIntentServices(android.content.Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), 0)
+                .mapNotNull { it.serviceInfo?.packageName }
+                .distinct()
+        } catch (e: Exception) {
+            emptyList()
         }
+        return (found + GOOGLE_TTS).distinct().sortedBy { if (it == GOOGLE_TTS) 0 else 1 }
+    }
+
+    /** Starts one engine ([enginePackage] = null: the phone's own choice) and waits up to 7 s until it is ready. */
+    private fun openEngine(context: Context, enginePackage: String?): TtsHandle? {
         val initDone = CountDownLatch(1)
         val ready = AtomicBoolean(false)
         val holder = AtomicReference<TextToSpeech?>(null)
         Handler(Looper.getMainLooper()).post {
             try {
+                val listener = TextToSpeech.OnInitListener { status ->
+                    ready.set(status == TextToSpeech.SUCCESS)
+                    initDone.countDown()
+                }
                 holder.set(
-                    TextToSpeech(context.applicationContext) { status ->
-                        ready.set(status == TextToSpeech.SUCCESS)
-                        initDone.countDown()
+                    if (enginePackage == null) {
+                        TextToSpeech(context.applicationContext, listener)
+                    } else {
+                        TextToSpeech(context.applicationContext, listener, enginePackage)
                     }
                 )
             } catch (e: Exception) {
-                Log.w(TAG, "Could not start text-to-speech", e)
+                Log.w(TAG, "Could not start text-to-speech (${enginePackage ?: "default"})", e)
                 initDone.countDown()
             }
         }
@@ -97,6 +114,27 @@ object VoicemailAudio {
             return null
         }
         return TtsHandle(tts)
+    }
+
+    /**
+     * Starts the phone's text-to-speech. If the phone's own engine will not start, or cannot speak the greeting (a phone whose
+     * default engine only knows Chinese, say), the other installed engines are tried, Google's first. Null if none works.
+     */
+    private fun openTts(context: Context, config: VoicemailConfig? = null): TtsHandle? {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Log.w(TAG, "openTts must not run on the main thread")
+            return null
+        }
+        val candidates = ArrayList<String?>()
+        candidates.add(null)
+        candidates.addAll(installedEngines(context))
+        for (engine in candidates) {
+            val handle = openEngine(context, engine) ?: continue
+            if (config == null || applyVoice(handle.tts, config)) return handle
+            Log.w(TAG, "Engine ${engine ?: "default"} cannot speak this greeting, trying the next one")
+            handle.close()
+        }
+        return null
     }
 
     private fun englishVoices(tts: TextToSpeech): List<Voice> = voicesFor(tts, "en")
@@ -214,7 +252,7 @@ object VoicemailAudio {
      * when the phone has no text-to-speech engine installed).
      */
     fun speak(context: Context, config: VoicemailConfig, usage: Int, cancelled: () -> Boolean): Boolean {
-        val handle = openTts(context) ?: return false
+        val handle = openTts(context, config) ?: return false
         val tts = handle.tts
         try {
             if (!applyVoice(tts, config)) return false
@@ -340,7 +378,7 @@ object VoicemailAudio {
      * Blocking (a few seconds): call from a background thread.
      */
     fun synthesizeToFile(context: Context, config: VoicemailConfig, out: File, cancelled: () -> Boolean): Boolean {
-        val handle = openTts(context) ?: return false
+        val handle = openTts(context, config) ?: return false
         val tts = handle.tts
         try {
             if (!applyVoice(tts, config)) return false
