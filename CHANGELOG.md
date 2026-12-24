@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.0 - HyperOS 3/4 style
+
+- Optional HyperOS style calling and incoming call screens and app colours (Settings toggle).
+- HyperOS island data added to call notifications.
+- versionName 2.4.4 -> 2.5.0, versionCode 27 -> 28.
+
 ## 2.4.4 - HyperOS-style search, call banner, guides, flashable module artifact
 
 - **Search like the stock HyperOS contacts search:** a name matches only from the START of a word. "as" finds Ashish, Ashu, Ashutosh

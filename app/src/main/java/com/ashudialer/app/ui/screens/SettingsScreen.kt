@@ -162,6 +162,15 @@ fun SettingsScreen(
                         checked = settings.inCallFrostedGlass, palette = palette, onToggle = onToggleInCallFrostedGlass
                     )
                     HorizontalDivider(color = palette.cardBorder, thickness = 1.dp)
+                    val hyperCtx = androidx.compose.ui.platform.LocalContext.current
+                    var hyper by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(HyperStyle.enabled(hyperCtx)) }
+                    ToggleRow(
+                        title = "Set dialer as HyperOS 3/4 style",
+                        subtitle = "Call screens, app colours and island data",
+                        checked = hyper, palette = palette,
+                        onToggle = { hyper = it; HyperStyle.set(hyperCtx, it) }
+                    )
+                    HorizontalDivider(color = palette.cardBorder, thickness = 1.dp)
                     ButtonDepthRow(selected = settings.buttonDepth, palette = palette, onSelect = onSelectButtonDepth)
                 }
             }

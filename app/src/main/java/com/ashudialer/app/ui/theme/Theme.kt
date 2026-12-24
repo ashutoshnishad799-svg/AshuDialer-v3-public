@@ -147,7 +147,7 @@ fun AshuDialerTheme(
     }
 
     CompositionLocalProvider(
-        LocalDialerPalette provides shownPalette,
+        LocalDialerPalette provides com.ashudialer.app.ui.screens.hyperPalette(shownPalette),
         LocalDensity provides scaledDensity,
         LocalButtonDepth provides buttonDepth,
         LocalAshuStyle provides style

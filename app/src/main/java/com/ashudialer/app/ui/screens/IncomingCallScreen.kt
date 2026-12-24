@@ -128,6 +128,11 @@ fun IncomingCallScreen(
     // no such animation, so they ignore it.
     avatarPulseEnabled: Boolean = true
 ) {
+    if (!isPreview && HyperStyle.enabled(androidx.compose.ui.platform.LocalContext.current)) {
+        HyperOsIncomingScreen(callerName, callerNumber, spamAssessment?.isLikelySpam == true,
+            onAccept, onDecline, onQuickMessage, modifier)
+        return
+    }
     val dark = forceDark ?: LocalDialerPalette.current.isDark
     when (IncomingCallStyles.normalize(style)) {
         IncomingCallStyles.CENTER -> CenterIncomingCallScreen(

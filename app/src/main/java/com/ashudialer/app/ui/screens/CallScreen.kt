@@ -159,8 +159,30 @@ fun CallScreen(
     // the blur in the first place - keeps the current, fully-opaque screen. See InCallActivity's
     // call site of CallScreen for where this is threaded from Settings.
     frostedGlassEnabled: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    forceClassic: Boolean = false
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var classic by remember { mutableStateOf(false) }
+    // Conference / second call keep the classic screen, which has those controls.
+    if (!forceClassic && !classic && HyperStyle.enabled(ctx) && secondaryCallerNumber == null && conferenceParticipants.isEmpty()) {
+        HyperOsCallScreen(
+            name = callerName, connected = isConnected, onHold = isOnHold, connectTime = connectTimeMillis,
+            muted = isMuted, recording = isRecording, canRecord = recordingAvailable, canHold = canHold,
+            routes = availableAudioRoutes, route = currentAudioRoute, ending = isEndingCall,
+            onVideo = onUpgradeToNativeVideo ?: onOpenVideoCall, onAddCall = onAddCall,
+            onMute = onToggleMute, onHoldToggle = onToggleHold, onRecord = onToggleRecording,
+            onRoute = onSelectAudioRoute, onDtmf = onDtmfDigit, onEnd = onEndCall,
+            onMore = { classic = true },
+            onMessage = {
+                runCatching {
+                    ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.fromParts("smsto", callerNumber, null)))
+                }
+            },
+            modifier = modifier
+        )
+        return
+    }
     val palette = LocalDialerPalette.current
 
     var state by remember { mutableStateOf(CallUiState.CONNECTING) }
