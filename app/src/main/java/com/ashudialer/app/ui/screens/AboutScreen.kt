@@ -123,22 +123,6 @@ private val credits = listOf(
         codeUsed = true
     ),
     Credit(
-        "CallVault",
-        "madkongo (itself a fork of ShizuCallRecorder)",
-        "GPL-3.0 with additional terms",
-        "Ideas only: backing up through the system file picker and Drive app, marking moments, stars, tags and notes on recordings. The code in Ashu Phone was written separately.",
-        "https://github.com/madkongo/CallVault",
-        codeUsed = false
-    ),
-    Credit(
-        "JemRec",
-        "Yevhen Yemchynskyi",
-        "Apache-2.0",
-        "Ideas only: marking moments, discarding very short recordings and recorder health checks. No JemRec code is included.",
-        "https://github.com/jemcik/JemRec",
-        codeUsed = false
-    ),
-    Credit(
         "scrcpy",
         "Genymobile",
         "Apache-2.0",
@@ -258,15 +242,6 @@ fun AboutScreen(
                 modifier = Modifier.padding(horizontal = 22.dp).padding(bottom = 8.dp)
             )
             CreditsCard(credits.filter { it.codeUsed }, palette) { uriHandler.openUri(it) }
-
-            AboutSectionLabel("INSPIRATION (IDEAS ONLY, NO CODE COPIED)", palette)
-            Text(
-                "These projects gave ideas. None of their code is in Ashu Phone. They are thanked as a courtesy, not because a licence asks for it.",
-                fontSize = 12.5.sp,
-                color = palette.textSecondary,
-                modifier = Modifier.padding(horizontal = 22.dp).padding(bottom = 8.dp)
-            )
-            CreditsCard(credits.filter { !it.codeUsed }, palette) { uriHandler.openUri(it) }
 
             Text(
                 "Ashu Phone is a modified edition. The original projects above are not affiliated with it, and the changes made here are described in CHANGELOG.md.",

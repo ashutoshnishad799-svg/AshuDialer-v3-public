@@ -113,8 +113,6 @@ Ashu Phone stands on open-source work. Thank you to:
   the call-recording engine is adapted from it. Ashu Phone's recorder is a modified fork derived from it.
 - **[Ever Dialer](https://github.com/hari161008/Ever-Dialer)** by hari161008 (GPL-3.0): recorder module
   groundwork, and ideas for recorder settings, haptic strength, bottom-bar customisation and glass looks.
-- **[JemRec](https://github.com/jemcik/JemRec)** by Yevhen Yemchynskyi (Apache-2.0): ideas only - marking
-  moments, discarding very short recordings, recorder health checks.
 - **[scrcpy](https://github.com/Genymobile/scrcpy)** by Genymobile (Apache-2.0): the bundled, unmodified
   scrcpy-server used for app-call recording.
 - **[Shizuku](https://github.com/RikkaApps/Shizuku)** and Shizuku-API by RikkaApps (Apache-2.0).

@@ -55,7 +55,7 @@ internal fun HyperOsCallScreen(
         Text(name, color = Color.White, fontSize = 34.sp, maxLines = 1)
         Text(
             if (onHold) "On hold" else if (connected) "%02d:%02d".format(seconds / 60, seconds % 60) else "Calling…",
-            color = Color.White.copy(alpha = .6f), fontSize = 18.sp
+            color = Color.White.copy(alpha = .6f), fontSize = 17.sp
         )
         Spacer(Modifier.weight(1f))
         AnimatedContent(keypad, label = "pad", transitionSpec = {
@@ -63,7 +63,7 @@ internal fun HyperOsCallScreen(
         }) { pad ->
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (pad) listOf("123", "456", "789", "*0#").forEach { r ->
-                    HyperRow { r.forEach { d -> HyperButton(null, "", text = d.toString()) { onDtmf(d) } } }
+                    HyperRow { r.forEach { d -> HyperButton(null, "", text = d.toString(), sub = listOf("+", "", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ").getOrElse(d.digitToIntOrNull() ?: 1) { "" }) { onDtmf(d) } } }
                 } else {
                     HyperRow {
                         HyperButton(Icons.Filled.Videocam, "Video call", enabled = onVideo != null) { onVideo?.invoke() }
@@ -110,7 +110,7 @@ private fun HyperRow(content: @Composable RowScope.() -> Unit) =
 @Composable
 private fun HyperButton(
     icon: ImageVector?, label: String, text: String = "", active: Boolean = false,
-    enabled: Boolean = true, color: Color? = null, onClick: () -> Unit
+    enabled: Boolean = true, color: Color? = null, sub: String = "", onClick: () -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -118,13 +118,16 @@ private fun HyperButton(
     val tint = if (active) Color.Black else Color.White
     Column(Modifier.alpha(if (enabled) 1f else .4f), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(70.dp).scale(scale).clip(CircleShape)
+            Modifier.size(68.dp).scale(scale).clip(CircleShape)
                 .background(color ?: if (active) Color(0xFFD6D2CD) else Color.Black.copy(alpha = .22f))
                 .clickable(source, null, enabled = enabled, onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             if (icon != null) Icon(icon, label.ifEmpty { null }, tint = tint, modifier = Modifier.size(30.dp))
-            else Text(text, color = tint, fontSize = 30.sp)
+            else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text, color = tint, fontSize = 34.sp, lineHeight = 36.sp)
+                if (sub.isNotEmpty()) Text(sub, color = tint, fontSize = 9.5.sp, lineHeight = 11.sp, letterSpacing = 2.sp)
+            }
         }
         if (label.isNotEmpty()) Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
     }
@@ -165,7 +168,7 @@ internal fun HyperOsIncomingScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(64.dp))
-        Text(name, color = Color.White, fontSize = 34.sp, maxLines = 1)
+        Text(name, color = Color.White, fontSize = 28.67.sp, maxLines = 1)
         Text(if (number != name) number else "Incoming call", color = Color.White.copy(alpha = .6f), fontSize = 18.sp)
         if (spam) Text("Likely spam", color = Color(0xFFFF6B60), fontSize = 16.sp)
         Spacer(Modifier.weight(1f))
