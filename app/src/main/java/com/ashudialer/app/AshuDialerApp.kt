@@ -119,6 +119,7 @@ class AshuDialerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.ashudialer.app.telecom.AutoGrant.run(this)
         // v2.0.1: a periodic check that queues recordings the cloud backup missed (no-op unless backup is on)
         runCatching { com.ashudialer.app.appcalls.cloud.CloudSync.ensureSweepScheduled(this) }
         // First, so a crash during any of the setup below is still caught.

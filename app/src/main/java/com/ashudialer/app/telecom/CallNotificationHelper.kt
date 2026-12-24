@@ -944,18 +944,23 @@ object CallNotificationHelper {
     }
 
     private fun notify(context: Context, notification: Notification) {
-            if (com.ashudialer.app.ui.screens.HyperStyle.enabled(context)) {
+            run {
                 // HyperOS 3 Super Island / HyperOS 2 focus notification payload.
                 val callerName = notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
                 val statusLabel = notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
                 val info = org.json.JSONObject().put("title", callerName).put("content", statusLabel)
-                val island = org.json.JSONObject().put("islandProperty", 1).put("bigIslandArea",
+                val pic = org.json.JSONObject().put("type", 1).put("pic", "miui.focus.pic_call")
+                val island = org.json.JSONObject().put("smallIslandArea", org.json.JSONObject().put("picInfo", pic)).put("islandProperty", 1).put("bigIslandArea",
                     org.json.JSONObject().put("imageTextInfoLeft",
-                        org.json.JSONObject().put("type", 1).put("textInfo", info)))
+                        org.json.JSONObject().put("type", 1).put("picInfo", pic).put("textInfo", info)))
                 val v2 = org.json.JSONObject().put("protocol", 1).put("business", "call")
                     .put("updatable", true).put("ticker", callerName).put("aodTitle", callerName)
                     .put("baseInfo", org.json.JSONObject(info.toString()).put("type", 1))
                     .put("param_island", island)
+                notification.extras.putBundle("miui.focus.pics", android.os.Bundle().apply {
+                    putParcelable("miui.focus.pic_call", android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.sym_action_call))
+                })
+                notification.extras.putBoolean("android.requestPromotedOngoing", true)
                 notification.extras.putString("miui.focus.param", org.json.JSONObject().put("param_v2", v2).toString())
             }
 

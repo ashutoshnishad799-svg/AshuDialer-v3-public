@@ -1,10 +1,10 @@
 # Changelog
 
-## 2.5.1 - HyperOS 3/4 style
+## 2.4.5 - HyperOS 3/4 style
 
 - Optional HyperOS style calling and incoming call screens and app colours (Settings toggle).
 - HyperOS island data added to call notifications.
-- versionName 2.4.4 -> 2.5.1, versionCode 27 -> 29.
+- versionName 2.4.4 -> 2.4.5, versionCode 27 -> 29.
 
 ## 2.4.4 - HyperOS-style search, call banner, guides, flashable module artifact
 

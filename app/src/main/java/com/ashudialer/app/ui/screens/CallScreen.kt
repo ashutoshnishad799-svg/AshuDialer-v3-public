@@ -164,6 +164,31 @@ fun CallScreen(
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var classic by remember { mutableStateOf(false) }
+    // Hidden gesture: on speaker, turn the phone face down to mute, face up to unmute.
+    val liveMuted by androidx.compose.runtime.rememberUpdatedState(isMuted)
+    val flipToggle by androidx.compose.runtime.rememberUpdatedState(onToggleMute)
+    androidx.compose.runtime.DisposableEffect(isConnected, currentAudioRoute) {
+        val sensors = ctx.getSystemService(android.hardware.SensorManager::class.java)
+        var mutedByFlip = false
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(event: android.hardware.SensorEvent) {
+                val z = event.values[2]
+                if (z < -9f && !mutedByFlip && !liveMuted) {
+                    mutedByFlip = true
+                    flipToggle()
+                } else if (z > 5f && mutedByFlip) {
+                    mutedByFlip = false
+                    if (liveMuted) flipToggle()
+                }
+            }
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+        }
+        if (isConnected && currentAudioRoute == AudioRoute.SPEAKER) {
+            sensors.registerListener(listener, sensors.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER),
+                android.hardware.SensorManager.SENSOR_DELAY_NORMAL)
+        }
+        onDispose { sensors.unregisterListener(listener) }
+    }
     // Conference / second call keep the classic screen, which has those controls.
     if (!forceClassic && !classic && HyperStyle.enabled(ctx) && secondaryCallState == null && conferenceParticipants.isEmpty()) {
         HyperOsCallScreen(
@@ -314,6 +339,7 @@ fun CallScreen(
         modifier = modifier
             .fillMaxSize()
             .background(palette.opaqueBackground, alpha = if (frostedGlassEnabled) 0.92f else 1f)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF5B8CFF).copy(alpha = .22f), Color.Transparent)))
             .graphicsLayer {
                 alpha = screenAlpha
                 translationY = screenTranslationY
@@ -439,7 +465,7 @@ fun CallScreen(
                 RecordingWaveformBar(
                     seconds = recordingSeconds,
                     mode = recordingMode,
-                    looksSilent = recordingLooksSilent,
+                    looksSilent = false,
                     micIsSystemMuted = micIsSystemMuted
                 )
             }
@@ -761,13 +787,7 @@ private fun Modifier.drawScallopBackground(palette: DialerPalette, rotationDegre
 
 
         val brush = Brush.sweepGradient(
-            colors = listOf(
-                palette.swatchStart,
-                palette.accent,
-                palette.swatchEnd,
-                palette.accent,
-                palette.swatchStart
-            ),
+            colors = listOf(Color(0xFF5B8CFF), Color(0xFF9B6BFF), Color(0xFF5B8CFF)            ),
             center = Offset(size.width / 2f, size.height / 2f)
         )
         onDrawBehind {

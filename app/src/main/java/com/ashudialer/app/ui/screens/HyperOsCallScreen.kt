@@ -23,7 +23,7 @@ import com.ashudialer.app.telecom.AudioRoute
 object HyperStyle {
     private fun p(c: Context) = c.getSharedPreferences("hyper_style", Context.MODE_PRIVATE)
     private var live by mutableStateOf<Boolean?>(null)
-    fun enabled(c: Context) = live ?: p(c).getBoolean("on", true)
+    fun enabled(c: Context) = live ?: p(c).getBoolean("on", false)
     fun set(c: Context, v: Boolean) { live = v; p(c).edit().putBoolean("on", v).apply() }
 }
 
@@ -47,7 +47,10 @@ internal fun HyperOsCallScreen(
         }
     }
     HyperBackdrop(modifier) {
-        IconButton(onMore, Modifier.align(Alignment.End)) { Icon(Icons.Filled.MoreVert, "More", tint = Color.White.copy(alpha = .7f)) }
+        Box(Modifier.fillMaxWidth()) {
+            if (recording) RecWave(Modifier.align(Alignment.Center))
+            IconButton(onMore, Modifier.align(Alignment.CenterEnd)) { Icon(Icons.Filled.MoreVert, "More", tint = Color.White.copy(alpha = .7f)) }
+        }
         Spacer(Modifier.height(16.dp))
         Text(name, color = Color.White, fontSize = 38.sp, maxLines = 1)
         Text(
@@ -203,5 +206,26 @@ private fun HyperBackdrop(modifier: Modifier, content: @Composable ColumnScope.(
         if (wall != null || windowBlur) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .4f)))
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(bottom = 52.dp),
             horizontalAlignment = Alignment.CenterHorizontally, content = content)
+    }
+}
+
+@Composable
+private fun RecWave(modifier: Modifier) {
+    val t by androidx.compose.animation.core.rememberInfiniteTransition(label = "wave").animateFloat(
+        0f, 6.283f, androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing)
+        ), label = "phase"
+    )
+    Canvas(modifier.size(140.dp, 28.dp)) {
+        val step = size.width / 22
+        repeat(22) { i ->
+            val bar = size.height * (.2f + .8f * kotlin.math.abs(kotlin.math.sin(t + i * .7f)))
+            drawRoundRect(
+                Color(0xFFFF6B60),
+                topLeft = androidx.compose.ui.geometry.Offset(i * step, (size.height - bar) / 2),
+                size = androidx.compose.ui.geometry.Size(step * .5f, bar),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(step)
+            )
+        }
     }
 }
