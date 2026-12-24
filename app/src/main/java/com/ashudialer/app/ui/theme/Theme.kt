@@ -164,7 +164,12 @@ fun AshuDialerTheme(
             } else {
                 // v2.0.1: the theme's own background also fills the area BEHIND the status bar and gesture bar,
                 // so those strips always match the app (before, they showed a fixed window colour).
-                Box(Modifier.fillMaxSize().background(palette.opaqueBackground)) { content() }
+                val host = androidx.compose.ui.platform.LocalContext.current
+                val seeThrough = host is com.ashudialer.app.telecom.InCallActivity &&
+                    com.ashudialer.app.ui.screens.HyperStyle.enabled(host)
+                Box(Modifier.fillMaxSize().background(
+                    if (seeThrough) androidx.compose.ui.graphics.Color.Transparent else LocalDialerPalette.current.opaqueBackground
+                )) { content() }
             }
         }
     }

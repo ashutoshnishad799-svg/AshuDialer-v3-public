@@ -82,6 +82,8 @@
         </intent>
     </queries>
 
+    <uses-permission android:name="android.permission.READ_WALLPAPER_INTERNAL" tools:ignore="ProtectedPermissions" />
+
     <application
         android:name=".AshuDialerApp"
         android:allowBackup="false"

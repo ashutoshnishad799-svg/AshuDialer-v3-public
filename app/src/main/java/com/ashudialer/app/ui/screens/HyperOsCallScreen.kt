@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.*
 import com.ashudialer.app.telecom.AudioRoute
@@ -22,7 +23,7 @@ import com.ashudialer.app.telecom.AudioRoute
 object HyperStyle {
     private fun p(c: Context) = c.getSharedPreferences("hyper_style", Context.MODE_PRIVATE)
     private var live by mutableStateOf<Boolean?>(null)
-    fun enabled(c: Context) = live ?: p(c).getBoolean("on", false)
+    fun enabled(c: Context) = live ?: p(c).getBoolean("on", true)
     fun set(c: Context, v: Boolean) { live = v; p(c).edit().putBoolean("on", v).apply() }
 }
 
@@ -45,14 +46,10 @@ internal fun HyperOsCallScreen(
             kotlinx.coroutines.delay(500)
         }
     }
-    Column(
-        modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF4A3A06), Color(0xFF3B1D02), Color(0xFF251505))))
-            .systemBarsPadding().padding(bottom = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        TextButton(onMore, Modifier.align(Alignment.End)) { Text("More", color = Color.White) }
-        Text(name, color = Color.White, fontSize = 34.sp, maxLines = 1)
+    HyperBackdrop(modifier) {
+        IconButton(onMore, Modifier.align(Alignment.End)) { Icon(Icons.Filled.MoreVert, "More", tint = Color.White.copy(alpha = .7f)) }
+        Spacer(Modifier.height(16.dp))
+        Text(name, color = Color.White, fontSize = 38.sp, maxLines = 1)
         Text(
             if (onHold) "On hold" else if (connected) "%02d:%02d".format(seconds / 60, seconds % 60) else "Calling…",
             color = Color.White.copy(alpha = .6f), fontSize = 17.sp
@@ -61,7 +58,7 @@ internal fun HyperOsCallScreen(
         AnimatedContent(keypad, label = "pad", transitionSpec = {
             (fadeIn() + scaleIn(initialScale = .9f)) togetherWith (fadeOut() + scaleOut(targetScale = .9f))
         }) { pad ->
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (pad) 16.dp else 24.dp)) {
                 if (pad) listOf("123", "456", "789", "*0#").forEach { r ->
                     HyperRow { r.forEach { d -> HyperButton(null, "", text = d.toString(), sub = listOf("+", "", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ").getOrElse(d.digitToIntOrNull() ?: 1) { "" }) { onDtmf(d) } } }
                 } else {
@@ -78,7 +75,7 @@ internal fun HyperOsCallScreen(
                 }
             }
         }
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(60.dp))
         HyperRow {
             Box {
                 val bt = AudioRoute.BLUETOOTH in routes
@@ -116,10 +113,10 @@ private fun HyperButton(
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) .9f else 1f, label = "press")
     val tint = if (active) Color.Black else Color.White
-    Column(Modifier.alpha(if (enabled) 1f else .4f), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(80.dp).alpha(if (enabled) 1f else .4f), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(68.dp).scale(scale).clip(CircleShape)
-                .background(color ?: if (active) Color(0xFFD6D2CD) else Color.Black.copy(alpha = .22f))
+                .background(color ?: if (active) Color(0xFFD6D2CD) else Color.Black.copy(alpha = .2f))
                 .clickable(source, null, enabled = enabled, onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
@@ -129,7 +126,7 @@ private fun HyperButton(
                 if (sub.isNotEmpty()) Text(sub, color = tint, fontSize = 9.5.sp, lineHeight = 11.sp, letterSpacing = 2.sp)
             }
         }
-        if (label.isNotEmpty()) Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+        if (label.isNotEmpty()) Text(label, color = Color.White, fontSize = 14.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
@@ -161,12 +158,7 @@ internal fun HyperOsIncomingScreen(
             androidx.compose.animation.core.tween(600), androidx.compose.animation.core.RepeatMode.Reverse
         ), label = "bounce"
     )
-    Column(
-        modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF4A3A06), Color(0xFF3B1D02), Color(0xFF251505))))
-            .systemBarsPadding().padding(bottom = 40.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    HyperBackdrop(modifier) {
         Spacer(Modifier.height(64.dp))
         Text(name, color = Color.White, fontSize = 28.67.sp, maxLines = 1)
         Text(if (number != name) number else "Incoming call", color = Color.White.copy(alpha = .6f), fontSize = 18.sp)
@@ -184,5 +176,32 @@ internal fun HyperOsIncomingScreen(
                 }
             }
         }
+    }
+}
+
+/** Blurred wallpaper (lock, else home) when readable; otherwise the window's own blurred wallpaper shows through. */
+@Composable
+private fun HyperBackdrop(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val modern = android.os.Build.VERSION.SDK_INT >= 31
+    val wall = remember {
+        runCatching {
+            val wm = android.app.WallpaperManager.getInstance(ctx)
+            (wm.getWallpaperFile(android.app.WallpaperManager.FLAG_LOCK)
+                ?: wm.getWallpaperFile(android.app.WallpaperManager.FLAG_SYSTEM))?.use {
+                android.graphics.BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null,
+                    android.graphics.BitmapFactory.Options().apply { inSampleSize = if (modern) 8 else 32 })
+            }?.asImageBitmap()
+        }.getOrNull()
+    }
+    val windowBlur = android.os.Build.VERSION.SDK_INT >= 31 &&
+        ctx.getSystemService(android.view.WindowManager::class.java).isCrossWindowBlurEnabled
+    Box(modifier.fillMaxSize()) {
+        if (wall != null) Image(wall, null, Modifier.matchParentSize().blur(40.dp), contentScale = ContentScale.Crop)
+        else if (!windowBlur) Box(Modifier.matchParentSize().background(
+            Brush.verticalGradient(listOf(Color(0xFF4A3A06), Color(0xFF3B1D02), Color(0xFF2A1502)))))
+        if (wall != null || windowBlur) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .4f)))
+        Column(Modifier.fillMaxSize().systemBarsPadding().padding(bottom = 52.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, content = content)
     }
 }

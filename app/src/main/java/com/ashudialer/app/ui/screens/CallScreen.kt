@@ -165,7 +165,7 @@ fun CallScreen(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var classic by remember { mutableStateOf(false) }
     // Conference / second call keep the classic screen, which has those controls.
-    if (!forceClassic && !classic && HyperStyle.enabled(ctx) && secondaryCallerNumber == null && conferenceParticipants.isEmpty()) {
+    if (!forceClassic && !classic && HyperStyle.enabled(ctx) && secondaryCallState == null && conferenceParticipants.isEmpty()) {
         HyperOsCallScreen(
             name = callerName, connected = isConnected, onHold = isOnHold, connectTime = connectTimeMillis,
             muted = isMuted, recording = isRecording, canRecord = recordingAvailable, canHold = canHold,

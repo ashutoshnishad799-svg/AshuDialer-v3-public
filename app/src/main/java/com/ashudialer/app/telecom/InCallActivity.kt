@@ -230,6 +230,15 @@ class InCallActivity : ComponentActivity() {
                 window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 window.setBackgroundBlurRadius(85)
             }
+            if (com.ashudialer.app.ui.screens.HyperStyle.enabled(this)) {
+                window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+                window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    window.attributes = window.attributes.apply { blurBehindRadius = 150 }
+                }
+            }
         }
 
 
