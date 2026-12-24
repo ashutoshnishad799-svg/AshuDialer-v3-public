@@ -139,7 +139,7 @@ fun hyperPalette(base: com.ashudialer.app.ui.theme.DialerPalette): com.ashudiale
     val card = if (d) Color(0xFF1C1C1E) else Color.White
     val blue = Color(0xFF3482FF)
     return base.copy(
-        background = SolidColor(bg), solidBackground = bg, cardBackground = card, cardBorder = card,
+        background = SolidColor(bg), opaqueBackground = SolidColor(bg), glass = false, solidBackground = bg, cardBackground = card, cardBorder = card,
         navBackground = bg, accent = blue, accentSoft = blue.copy(alpha = .15f),
         textPrimary = if (d) Color.White else Color.Black, textSecondary = Color(0xFF8C8C91),
         searchBackground = if (d) card else Color(0xFFEDEDED), callGreen = Color(0xFF32C759)

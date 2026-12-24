@@ -167,8 +167,8 @@ fun AshuDialerTheme(
                 val host = androidx.compose.ui.platform.LocalContext.current
                 val seeThrough = host is com.ashudialer.app.telecom.InCallActivity &&
                     com.ashudialer.app.ui.screens.HyperStyle.enabled(host)
-                Box(Modifier.fillMaxSize().background(
-                    if (seeThrough) androidx.compose.ui.graphics.Color.Transparent else LocalDialerPalette.current.opaqueBackground
+                Box(Modifier.fillMaxSize().then(
+                    if (seeThrough) Modifier else Modifier.background(LocalDialerPalette.current.opaqueBackground)
                 )) { content() }
             }
         }

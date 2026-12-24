@@ -230,7 +230,7 @@ class InCallActivity : ComponentActivity() {
                 window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 window.setBackgroundBlurRadius(85)
             }
-            if (com.ashudialer.app.ui.screens.HyperStyle.enabled(this)) {
+            if (com.ashudialer.app.ui.screens.HyperStyle.enabled(this@InCallActivity)) {
                 window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
                 window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
                 window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
